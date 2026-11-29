@@ -112,6 +112,9 @@ if build_steps and all(step.get('completed_at') for step in build_steps):
         build_timing = f'{started:%Y-%m-%d %H:%M:%S} → {finished:{end_format}}（耗时 **{minutes} 分 {seconds} 秒**）'
 lines.append(f'⏱️ 构建时间：{build_timing}')
 lines.append(f'📂 源码仓库：[{source_repo}]({source_url})')
+product_version = env.get('PRODUCT_VERSION') or 'unknown'
+lines.append(f'🏷️ 产品版本：{product_version}')
+lines.append(f'🛠️ 构建运行：{run_id}／{env.get("GITHUB_RUN_ATTEMPT", "unknown")}')
 actor = env.get('SOURCE_ACTOR', '')
 if actor:
     label = '推送者' if env['SOURCE_EVENT'] == 'push' else '发起人'

@@ -57,6 +57,8 @@ jobs:
         image: ${{ fromJSON(needs.validate-request.outputs.images) }}
     permissions:
       contents: read
+    outputs:
+      product-version: ${{ steps.build.outputs.product_version }}
     env:
       SOURCE_SHA: ${{ needs.validate-request.outputs.source-sha }}
       BUILD_MODE: ${{ needs.validate-request.outputs.build-mode }}
@@ -216,6 +218,7 @@ jobs:
           REQUEST_RESULT: ${{ needs.validate-request.result }}
           BUILD_RESULT: ${{ needs.build-images.result }}
           BUILD_MODE: ${{ needs.validate-request.outputs.build-mode }}
+          PRODUCT_VERSION: ${{ needs.build-images.outputs.product-version }}
           PUBLISH_RESULT: ${{ needs.publish-images.result }}
           CURRENT_SOURCE: ${{ needs.publish-images.outputs.current-source }}
         run: |
@@ -225,6 +228,7 @@ jobs:
           fi
           {
             echo '## Rider image build'
+            echo "Product version: ${PRODUCT_VERSION:-unknown}; source run: ${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}"
             echo "Request: ${REQUEST_RESULT}; image pipeline: ${BUILD_RESULT}; fixed tags: ${fixed_tags}"
             echo 'This workflow does not run automated tests or deploy services.'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -244,6 +248,7 @@ jobs:
           SOURCE_EVENT: ${{ needs.validate-request.outputs.source-event }}
           SOURCE_SHA: ${{ needs.validate-request.outputs.source-sha }}
           BUILD_MODE: ${{ needs.validate-request.outputs.build-mode }}
+          PRODUCT_VERSION: ${{ needs.build-images.outputs.product-version }}
           BUILD_RESULT: ${{ needs.build-images.result }}
           PUBLISH_RESULT: ${{ needs.publish-images.result }}
           CURRENT_SOURCE: ${{ needs.publish-images.outputs.current-source }}
