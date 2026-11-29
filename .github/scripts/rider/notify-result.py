@@ -24,6 +24,8 @@ if parsed.scheme != 'https' or parsed.netloc != 'oapi.dingtalk.com' or parsed.pa
 repo, run_id = env['GITHUB_REPOSITORY'], env['GITHUB_RUN_ID']
 run_url = f"{env['GITHUB_SERVER_URL']}/{repo}/actions/runs/{run_id}"
 publish = env['BUILD_MODE'] == 'publish'
+release_branch = env['SOURCE_REF'].removeprefix('refs/heads/')
+deployment = '生产环境' if release_branch == 'main-lrs-prod' else '171'
 build_result = env['BUILD_RESULT']
 publish_result = env.get('PUBLISH_RESULT')
 success = build_result == 'success' and (not publish or publish_result == 'success')
@@ -68,15 +70,15 @@ except (OSError, ValueError, KeyError):
 if superseded:
     title = '⏭️ Rider 固定标签更新已跳过'
     stage = '固定标签发布'
-    detail = '进入发布阶段时，main 已有更新提交。本次版本镜像保留，固定标签未更新。'
+    detail = f'进入发布阶段时，{release_branch} 已有更新提交。本次版本镜像保留，固定标签未更新。'
 elif success:
     title = '✅ Rider 镜像发布成功' if publish else '✅ Rider 构建验证通过'
     stage = '固定标签发布' if publish else '分支验证'
-    detail = '171 等待手动部署。' if publish else '分支验证完成，镜像留在构建 runner。'
+    detail = f'{deployment} 等待手动部署。' if publish else '分支验证完成，镜像留在构建 runner。'
 elif publish and build_result == 'success':
     title = '❌ Rider 固定标签发布失败'
     stage = '固定标签发布'
-    detail = '本次发布未完成，171 等待整批标签更新成功。'
+    detail = f'本次发布未完成，{deployment} 等待整批标签更新成功。'
 elif publish and failures and all(stage == '版本镜像上传' for _, stage, _ in failures):
     title = '❌ Rider 版本镜像上传超时' if upload_timeouts == len(failures) else '❌ Rider 版本镜像上传失败'
     stage = '版本镜像上传'

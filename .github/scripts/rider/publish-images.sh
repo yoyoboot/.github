@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+case "${SOURCE_REF:-}" in
+    refs/heads/main) branch=main ;;
+    refs/heads/main-lrs-prod) branch=main-lrs-prod ;;
+    *) echo "::error::Unsupported publication branch"; exit 1 ;;
+esac
+
 manifest="$(dirname -- "${BASH_SOURCE[0]}")/images.json"
 references="${1:?Pass the directory of version tags.}"
 repository="${IMAGE_REGISTRY}/${IMAGE_REPOSITORY}"
@@ -21,11 +27,11 @@ for image in "${images[@]}"; do
 done
 
 for image in "${images[@]}"; do
-    fixed_tag="$repository:${image}_main"
+    fixed_tag="$repository:${image}_${branch}"
     if ! docker buildx imagetools create --prefer-index=false --tag "$fixed_tag" "${versions[$image]}"; then
-        printf 'failed_tag=%s_main\n' "$image" >> "$GITHUB_OUTPUT"
+        printf 'failed_tag=%s_%s\n' "$image" "$branch" >> "$GITHUB_OUTPUT"
         exit 1
     fi
-    updated+=("${image}_main")
+    updated+=("${image}_${branch}")
     printf -- '- %s: fixed tag updated (`%s`)\n' "$image" "$fixed_tag" >> "$GITHUB_STEP_SUMMARY"
 done

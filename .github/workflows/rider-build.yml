@@ -144,7 +144,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: rider-main-publish
+      group: rider-${{ needs.validate-request.outputs.source-ref == 'refs/heads/main-lrs-prod' && 'main-lrs-prod' || 'main' }}-publish
       cancel-in-progress: false
     permissions:
       contents: read
@@ -154,20 +154,26 @@ jobs:
       current-source: ${{ steps.source.outputs.current }}
     env:
       SOURCE_SHA: ${{ needs.validate-request.outputs.source-sha }}
+      SOURCE_REF: ${{ needs.validate-request.outputs.source-ref }}
     steps:
-      - name: Check current Rider main
+      - name: Check current Rider release branch
         id: source
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RIDER_PRIVATE_SOURCE_PAT }}
         run: |
-          current_sha=$(gh api repos/ltm0203/Knight-boss/git/ref/heads/main --jq .object.sha)
+          case "$SOURCE_REF" in
+            refs/heads/main) branch=main ;;
+            refs/heads/main-lrs-prod) branch=main-lrs-prod ;;
+            *) echo "::error::Unsupported publication branch"; exit 1 ;;
+          esac
+          current_sha=$(gh api "repos/ltm0203/Knight-boss/git/ref/heads/$branch" --jq .object.sha)
           [[ "$current_sha" =~ ^[a-f0-9]{40}$ ]]
           if [[ "$current_sha" == "$SOURCE_SHA" ]]; then
             echo 'current=true' >> "$GITHUB_OUTPUT"
           else
             echo 'current=false' >> "$GITHUB_OUTPUT"
-            echo 'Rider main has advanced; fixed tags were not updated.' >> "$GITHUB_STEP_SUMMARY"
+            echo "Rider $branch has advanced; fixed tags were not updated." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Check out public build scripts
         if: ${{ steps.source.outputs.current == 'true' }}
@@ -224,7 +230,7 @@ jobs:
         run: |
           fixed_tags="$PUBLISH_RESULT"
           if [[ "$CURRENT_SOURCE" == false ]]; then
-            fixed_tags='skipped (Rider main advanced)'
+            fixed_tags='skipped (Rider release branch advanced)'
           fi
           {
             echo '## Rider image build'

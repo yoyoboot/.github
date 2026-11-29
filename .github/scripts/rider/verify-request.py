@@ -16,8 +16,10 @@ if not re.fullmatch(r'[0-9a-f]{40}', env['SOURCE_SHA']):
     raise SystemExit('Invalid source SHA.')
 if env['SOURCE_SHA'] == '0' * 40:
     raise SystemExit('Deleted branch requests are not supported.')
-if env['BUILD_MODE'] not in ('validate', 'publish') or (env['BUILD_MODE'] == 'publish' and branch != 'main'):
-    raise SystemExit('Publishing is only allowed on main.')
+if branch == 'lrs-prod-old':
+    raise SystemExit('Archived production branch is not a build source.')
+if env['BUILD_MODE'] not in ('validate', 'publish') or (env['BUILD_MODE'] == 'publish' and branch not in ('main', 'main-lrs-prod')):
+    raise SystemExit('Publishing is only allowed on main or main-lrs-prod.')
 issued = datetime.datetime.strptime(env['ISSUED_AT'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc)
 if abs((datetime.datetime.now(datetime.timezone.utc) - issued).total_seconds()) > 600:
     raise SystemExit('Request expired; send a fresh signed request from the private repository.')
