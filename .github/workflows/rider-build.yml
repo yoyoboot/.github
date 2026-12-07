@@ -86,11 +86,14 @@ jobs:
         run: bash .github/scripts/rider/build-images.sh "$IMAGE_SELECTION"
       - name: Log in for version upload
         if: ${{ env.BUILD_MODE == 'publish' }}
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ${{ vars.RIDER_IMAGE_REGISTRY }}
-          username: ${{ vars.RIDER_IMAGE_USERNAME }}
-          password: ${{ secrets.RIDER_IMAGE_PASSWORD }}
+        shell: bash
+        env:
+          IMAGE_REGISTRY: ${{ vars.RIDER_IMAGE_REGISTRY }}
+          IMAGE_USERNAME: ${{ vars.RIDER_IMAGE_USERNAME }}
+          IMAGE_PASSWORD: ${{ secrets.RIDER_IMAGE_PASSWORD }}
+        run: |
+          source .github/scripts/rider/registry-retry.sh
+          registry_retry "Registry login" registry_login
 
       - name: Push version image
         id: push-version
@@ -137,6 +140,14 @@ jobs:
           path: ${{ runner.temp }}/${{ matrix.image }}.txt
           if-no-files-found: error
           overwrite: true
+
+      - name: Log out of image registry
+        if: ${{ always() && env.BUILD_MODE == 'publish' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          IMAGE_REGISTRY: ${{ vars.RIDER_IMAGE_REGISTRY }}
+        run: timeout --kill-after=5s 15s docker logout "$IMAGE_REGISTRY"
 
   publish-images:
     needs: [validate-request, build-images]
@@ -190,11 +201,14 @@ jobs:
           path: ${{ runner.temp }}/rider-versions
       - name: Log in for fixed tag publication
         if: ${{ steps.source.outputs.current == 'true' }}
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ${{ vars.RIDER_IMAGE_REGISTRY }}
-          username: ${{ vars.RIDER_IMAGE_USERNAME }}
-          password: ${{ secrets.RIDER_IMAGE_PASSWORD }}
+        shell: bash
+        env:
+          IMAGE_REGISTRY: ${{ vars.RIDER_IMAGE_REGISTRY }}
+          IMAGE_USERNAME: ${{ vars.RIDER_IMAGE_USERNAME }}
+          IMAGE_PASSWORD: ${{ secrets.RIDER_IMAGE_PASSWORD }}
+        run: |
+          source .github/scripts/rider/registry-retry.sh
+          registry_retry "Registry login" registry_login
       - name: Update fixed tags
         if: ${{ steps.source.outputs.current == 'true' }}
         id: publish
@@ -203,6 +217,14 @@ jobs:
           IMAGE_REGISTRY: ${{ vars.RIDER_IMAGE_REGISTRY }}
           IMAGE_REPOSITORY: ${{ vars.RIDER_IMAGE_REPOSITORY }}
         run: bash .github/scripts/rider/publish-images.sh "$RUNNER_TEMP/rider-versions"
+
+      - name: Log out of image registry
+        if: ${{ always() && steps.source.outputs.current == 'true' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          IMAGE_REGISTRY: ${{ vars.RIDER_IMAGE_REGISTRY }}
+        run: timeout --kill-after=5s 15s docker logout "$IMAGE_REGISTRY"
 
   summary:
     needs: [validate-request, build-images, publish-images]
