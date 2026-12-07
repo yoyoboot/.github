@@ -59,10 +59,14 @@ try:
             timed_out = phase == '版本镜像上传' and steps.get('Version image upload timed out', {}).get('conclusion') == 'success'
             upload_timeouts += int(timed_out)
             outcome = '超时' if timed_out else '失败'
-            failures.append((f'{service} {phase}{outcome}', phase, job['html_url']))
+            login_failed = steps.get('Log in for version upload', {}).get('conclusion') == 'failure'
+            item = f'{service} 镜像仓库登录失败（最多3次尝试）' if login_failed else f'{service} {phase}{outcome}'
+            failures.append((item, phase, job['html_url']))
         elif name == 'publish-images':
             failed_tag = env.get('FAILED_TAG')
             item = f'`{failed_tag}` 更新失败' if failed_tag else '固定标签发布失败'
+            if any(step['name'] == 'Log in for fixed tag publication' and step['conclusion'] == 'failure' for step in job.get('steps', [])):
+                item = '固定标签发布前镜像仓库登录失败（最多3次尝试）'
             failures.append((item, '固定标签发布', job['html_url']))
 except (OSError, ValueError, KeyError):
     print('::warning::Unable to read Rider job details; sending overall result.')

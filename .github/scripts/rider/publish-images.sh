@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/registry-retry.sh"
 
 case "${SOURCE_REF:-}" in
     refs/heads/main) branch=main ;;
@@ -23,12 +24,12 @@ for image in "${images[@]}"; do
         exit 1
     fi
     versions[$image]="$repository:$version"
-    docker buildx imagetools inspect "${versions[$image]}" >/dev/null
+    registry_retry "Inspect version $image" timeout --kill-after=5s 60s docker buildx imagetools inspect "${versions[$image]}" >/dev/null
 done
 
 for image in "${images[@]}"; do
     fixed_tag="$repository:${image}_${branch}"
-    if ! docker buildx imagetools create --prefer-index=false --tag "$fixed_tag" "${versions[$image]}"; then
+    if ! registry_retry "Publish fixed tag $image" timeout --kill-after=5s 60s docker buildx imagetools create --prefer-index=false --tag "$fixed_tag" "${versions[$image]}"; then
         printf 'failed_tag=%s_%s\n' "$image" "$branch" >> "$GITHUB_OUTPUT"
         exit 1
     fi
