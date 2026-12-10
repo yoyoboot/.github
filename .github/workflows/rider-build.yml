@@ -155,7 +155,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: rider-${{ needs.validate-request.outputs.source-ref == 'refs/heads/main-lrs-prod' && 'main-lrs-prod' || 'main' }}-publish
+      group: rider-${{ needs.validate-request.outputs.source-ref == 'refs/heads/main-lrs-prod' && 'main-lrs-prod' || needs.validate-request.outputs.source-ref == 'refs/heads/hotfix/lrs-prod-oa' && 'hotfix-lrs-prod-oa' || 'main' }}-publish
       cancel-in-progress: false
     permissions:
       contents: read
@@ -176,6 +176,7 @@ jobs:
           case "$SOURCE_REF" in
             refs/heads/main) branch=main ;;
             refs/heads/main-lrs-prod) branch=main-lrs-prod ;;
+            refs/heads/hotfix/lrs-prod-oa) branch=hotfix/lrs-prod-oa ;;
             *) echo "::error::Unsupported publication branch"; exit 1 ;;
           esac
           current_sha=$(gh api "repos/ltm0203/Knight-boss/git/ref/heads/$branch" --jq .object.sha)

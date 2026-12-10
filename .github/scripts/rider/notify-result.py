@@ -25,7 +25,7 @@ repo, run_id = env['GITHUB_REPOSITORY'], env['GITHUB_RUN_ID']
 run_url = f"{env['GITHUB_SERVER_URL']}/{repo}/actions/runs/{run_id}"
 publish = env['BUILD_MODE'] == 'publish'
 release_branch = env['SOURCE_REF'].removeprefix('refs/heads/')
-deployment = '生产环境' if release_branch == 'main-lrs-prod' else '171'
+deployment = {'main-lrs-prod': '生产环境', 'hotfix/lrs-prod-oa': '170 热修环境'}.get(release_branch, '171')
 build_result = env['BUILD_RESULT']
 publish_result = env.get('PUBLISH_RESULT')
 success = build_result == 'success' and (not publish or publish_result == 'success')

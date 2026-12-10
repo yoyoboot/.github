@@ -5,6 +5,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/registry-retry.sh"
 case "${SOURCE_REF:-}" in
     refs/heads/main) branch=main ;;
     refs/heads/main-lrs-prod) branch=main-lrs-prod ;;
+    refs/heads/hotfix/lrs-prod-oa) branch=hotfix-lrs-prod-oa ;;
     *) echo "::error::Unsupported publication branch"; exit 1 ;;
 esac
 
