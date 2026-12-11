@@ -18,7 +18,8 @@ jobs:
       source-ref: ${{ steps.validate.outputs.source_ref }}
       source-actor: ${{ steps.validate.outputs.source_actor }}
       source-event: ${{ steps.validate.outputs.source_event }}
-      images: ${{ steps.validate.outputs.images }}
+      images: ${{ steps.plan.outputs.images || steps.validate.outputs.images }}
+      component-plan: ${{ steps.plan.outputs.enabled }}
       build-mode: ${{ steps.validate.outputs.build_mode }}
     steps:
       - name: Check out public build scripts
@@ -46,9 +47,48 @@ jobs:
           NONCE: ${{ github.event.client_payload.nonce }}
           SIGNATURE: ${{ github.event.client_payload.signature }}
         run: python3 .github/scripts/rider/verify-request.py
+      - name: Check out candidate for component planning
+        if: ${{ steps.validate.outputs.build_mode == 'publish' && steps.validate.outputs.source_ref == 'refs/heads/hotfix/lrs-prod-oa' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ltm0203/Knight-boss
+          ref: ${{ steps.validate.outputs.source_sha }}
+          token: ${{ secrets.RIDER_PRIVATE_SOURCE_PAT }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Plan changed components
+        id: plan
+        if: ${{ steps.validate.outputs.build_mode == 'publish' && steps.validate.outputs.source_ref == 'refs/heads/hotfix/lrs-prod-oa' }}
+        shell: bash
+        env:
+          IMAGE_REGISTRY: ${{ vars.RIDER_IMAGE_REGISTRY }}
+          IMAGE_REPOSITORY: ${{ vars.RIDER_IMAGE_REPOSITORY }}
+          IMAGE_USERNAME: ${{ vars.RIDER_IMAGE_USERNAME }}
+          IMAGE_PASSWORD: ${{ secrets.RIDER_IMAGE_PASSWORD }}
+          SOURCE_SHA: ${{ steps.validate.outputs.source_sha }}
+          SOURCE_EVENT: ${{ steps.validate.outputs.source_event }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/rider/registry-retry.sh
+          registry_retry "Registry login" registry_login
+          trap 'timeout --kill-after=5s 15s docker logout "$IMAGE_REGISTRY" || true' EXIT
+          options=()
+          if [[ "$SOURCE_EVENT" == workflow_dispatch ]]; then options+=(--full); fi
+          python3 .github/scripts/rider/component-release.py plan source "$IMAGE_REGISTRY/$IMAGE_REPOSITORY" hotfix/lrs-prod-oa "$SOURCE_SHA" "$RUNNER_TEMP/component-plan.json" "${options[@]}"
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
+      - name: Record component plan
+        if: ${{ steps.plan.outputs.enabled == 'true' && steps.plan.outputs.images != '[]' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rider-component-plan
+          path: ${{ runner.temp }}/component-plan.json
+          if-no-files-found: error
+          overwrite: true
 
   build-images:
     needs: validate-request
+    if: ${{ needs.validate-request.outputs.images != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -151,9 +191,9 @@ jobs:
 
   publish-images:
     needs: [validate-request, build-images]
-    if: ${{ needs.validate-request.outputs.build-mode == 'publish' }}
+    if: ${{ needs.validate-request.outputs.build-mode == 'publish' && needs.validate-request.outputs.images != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     concurrency:
       group: rider-${{ needs.validate-request.outputs.source-ref == 'refs/heads/main-lrs-prod' && 'main-lrs-prod' || needs.validate-request.outputs.source-ref == 'refs/heads/hotfix/lrs-prod-oa' && 'hotfix-lrs-prod-oa' || 'main' }}-publish
       cancel-in-progress: false
@@ -200,6 +240,12 @@ jobs:
           pattern: rider-version-*
           merge-multiple: true
           path: ${{ runner.temp }}/rider-versions
+      - name: Collect component plan
+        if: ${{ steps.source.outputs.current == 'true' && needs.validate-request.outputs.component-plan == 'true' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rider-component-plan
+          path: ${{ runner.temp }}/rider-component-plan
       - name: Log in for fixed tag publication
         if: ${{ steps.source.outputs.current == 'true' }}
         shell: bash
@@ -217,7 +263,13 @@ jobs:
         env:
           IMAGE_REGISTRY: ${{ vars.RIDER_IMAGE_REGISTRY }}
           IMAGE_REPOSITORY: ${{ vars.RIDER_IMAGE_REPOSITORY }}
-        run: bash .github/scripts/rider/publish-images.sh "$RUNNER_TEMP/rider-versions"
+          COMPONENT_PLAN: ${{ needs.validate-request.outputs.component-plan }}
+        run: |
+          if [[ "$COMPONENT_PLAN" == true ]]; then
+            python3 .github/scripts/rider/component-release.py publish "$RUNNER_TEMP/rider-component-plan/component-plan.json" "$RUNNER_TEMP/rider-versions" "$IMAGE_REGISTRY/$IMAGE_REPOSITORY"
+          else
+            bash .github/scripts/rider/publish-images.sh "$RUNNER_TEMP/rider-versions"
+          fi
 
       - name: Log out of image registry
         if: ${{ always() && steps.source.outputs.current == 'true' }}
@@ -250,6 +302,7 @@ jobs:
           PRODUCT_VERSION: ${{ needs.build-images.outputs.product-version }}
           PUBLISH_RESULT: ${{ needs.publish-images.result }}
           CURRENT_SOURCE: ${{ needs.publish-images.outputs.current-source }}
+          SELECTED_IMAGES: ${{ needs.validate-request.outputs.images }}
         run: |
           fixed_tags="$PUBLISH_RESULT"
           if [[ "$CURRENT_SOURCE" == false ]]; then
@@ -262,6 +315,10 @@ jobs:
             echo 'This workflow does not run automated tests or deploy services.'
           } >> "$GITHUB_STEP_SUMMARY"
           test "$REQUEST_RESULT" = success
+          if [[ "$SELECTED_IMAGES" == '[]' ]]; then
+            echo 'No application image inputs changed; no build or publication.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           test "$BUILD_RESULT" = success
           if [[ "$BUILD_MODE" == publish ]]; then
             test "$PUBLISH_RESULT" = success
@@ -279,6 +336,7 @@ jobs:
           BUILD_MODE: ${{ needs.validate-request.outputs.build-mode }}
           PRODUCT_VERSION: ${{ needs.build-images.outputs.product-version }}
           BUILD_RESULT: ${{ needs.build-images.result }}
+          SELECTED_IMAGES: ${{ needs.validate-request.outputs.images }}
           PUBLISH_RESULT: ${{ needs.publish-images.result }}
           CURRENT_SOURCE: ${{ needs.publish-images.outputs.current-source }}
           UPDATED_TAGS: ${{ needs.publish-images.outputs.updated-tags }}

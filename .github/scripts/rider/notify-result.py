@@ -28,10 +28,13 @@ release_branch = env['SOURCE_REF'].removeprefix('refs/heads/')
 deployment = {'main-lrs-prod': '生产环境', 'hotfix/lrs-prod-oa': '170 热修环境'}.get(release_branch, '171')
 build_result = env['BUILD_RESULT']
 publish_result = env.get('PUBLISH_RESULT')
-success = build_result == 'success' and (not publish or publish_result == 'success')
+no_changes = env.get('SELECTED_IMAGES') == '[]'
+success = no_changes or (build_result == 'success' and (not publish or publish_result == 'success'))
 superseded = publish and success and env.get('CURRENT_SOURCE') == 'false'
 updated = env.get('UPDATED_TAGS', '').split()
-image_total = len(json.loads(Path(__file__).with_name('images.json').read_text(encoding='utf-8')))
+all_images = list(json.loads(Path(__file__).with_name('images.json').read_text(encoding='utf-8')))
+selected = json.loads(env['SELECTED_IMAGES']) if env.get('SELECTED_IMAGES') else all_images
+image_total = len(selected)
 
 failures = []
 upload_timeouts = 0
@@ -71,7 +74,11 @@ try:
 except (OSError, ValueError, KeyError):
     print('::warning::Unable to read Rider job details; sending overall result.')
 
-if superseded:
+if no_changes:
+    title = 'Rider 无应用镜像变化'
+    stage = '按影响范围检查'
+    detail = '已有成功候选的组件输入未变化，本次不构建或发布应用镜像。'
+elif superseded:
     title = '⏭️ Rider 固定标签更新已跳过'
     stage = '固定标签发布'
     detail = f'进入发布阶段时，{release_branch} 已有更新提交。本次版本镜像保留，固定标签未更新。'
@@ -79,6 +86,8 @@ elif success:
     title = '✅ Rider 镜像发布成功' if publish else '✅ Rider 构建验证通过'
     stage = '固定标签发布' if publish else '分支验证'
     detail = f'{deployment} 等待手动部署。' if publish else '分支验证完成，镜像留在构建 runner。'
+    if publish and image_total < len(all_images):
+        detail += ' 未变化组件复用原有效镜像。'
 elif publish and build_result == 'success':
     title = '❌ Rider 固定标签发布失败'
     stage = '固定标签发布'
@@ -103,7 +112,7 @@ stage_label = '跳过阶段' if superseded else '失败阶段' if publish and no
 lines = [f'### {title} · Knight-boss',
          f'📍 {stage_label}：{stage}',
          f"🕒 通知时间：{now:%Y-%m-%d %H:%M:%S}（北京时间）"]
-build_timing = '未开始' if len(image_jobs) == image_total and not build_steps else '暂无记录'
+build_timing = '无需构建' if no_changes else ('未开始' if len(image_jobs) == image_total and not build_steps else '暂无记录')
 if build_steps and all(step.get('completed_at') for step in build_steps):
     try:
         started = min(datetime.datetime.fromisoformat(step['started_at']) for step in build_steps)
@@ -131,7 +140,7 @@ if actor:
 lines += [f'📦 分支：{branch}', f'📝 提交：[{sha}]({source_url}/commit/{sha})',
           f"🔗 {'发布日志' if publish else '构建日志'}：[GitHub Actions #{run_id}]({run_url})"]
 results = []
-if build_result == 'success' or len(image_jobs) == image_total:
+if not no_changes and (build_result == 'success' or len(image_jobs) == image_total):
     built_count = image_total if build_result == 'success' else sum(
         steps.get('Compile and build image', {}).get('conclusion') == 'success' for steps in image_jobs.values())
     results.append(f'{built_count} / {image_total} 镜像构建通过')
@@ -141,6 +150,8 @@ if build_result == 'success' or len(image_jobs) == image_total:
         results.append(f'{uploaded_count} / {image_total} 版本镜像已上传')
 if publish and build_result == 'success' and not superseded:
     results.append(f'{len(updated)} / {image_total} 固定标签已更新')
+if image_total < len(all_images):
+    results.append(f'{len(all_images)-image_total} 个组件复用已有制品')
 if results:
     lines.append('📊 结果：' + '，'.join(results))
 if publish and not success and updated:
