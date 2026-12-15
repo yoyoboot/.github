@@ -16,7 +16,8 @@ finish() {
     for report in output/nightly/*.json; do
       if [[ -f $report ]]; then
         jq -r '[.passed,.failed,.skipped] | map(numbers) | @tsv' "$report" | grep -E '^[0-9[:space:]]+$' | tr '\t' '|' || true
-        cat "$report" >> "$log"
+        printf '\n@@RIDER_CASES@@' >> "$log"
+        jq -c . "$report" >> "$log"
       fi
     done
   } >> "$summary"
@@ -24,7 +25,8 @@ finish() {
     if [[ -f $trx ]]; then cat "$trx" >> "$log"; fi
   done
   if [[ -f vue/output/nightly.xml ]]; then cat vue/output/nightly.xml >> "$log"; fi
-  openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$log" \
+  gzip -1 "$log"
+  openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$log.gz" \
     -out "$root/report.cms" "$root/.github/scripts/rider/nightly/report.crt"
   exit "$result"
 }
@@ -33,7 +35,7 @@ trap finish EXIT
   sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
   df -h .
   case "$SCOPE" in
-    backend) pwsh -NoProfile -File .github/scripts/nightly/backend.ps1 ;;
+    backend-*) pwsh -NoProfile -File .github/scripts/nightly/backend.ps1 ;;
     integration) bash .github/scripts/nightly/services.sh ;;
     frontend|playwright)
       npm install -g pnpm@12.16.1
@@ -45,7 +47,7 @@ trap finish EXIT
         offline node ui-tests-playwright/scripts/nightly-recruitment.mjs
       else
         rc=0
-        offline pnpm --dir vue test:unit:all --reporter=junit --outputFile=output/nightly.xml || rc=1
+        offline env NODE_OPTIONS=--no-experimental-webstorage pnpm --dir vue test:unit:all --reporter=junit --outputFile=output/nightly.xml || rc=1
         python3 .github/scripts/nightly/report.py vue vue/output/nightly.xml || rc=1
         offline pnpm --dir vue type:check:project || rc=1
         offline pnpm --dir vue build || rc=1

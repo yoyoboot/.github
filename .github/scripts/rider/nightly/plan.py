@@ -8,7 +8,8 @@ from urllib.request import Request, urlopen
 
 repo = "ltm0203/Knight-boss"
 ref = "refs/heads/dev-1021"
-jobs = ["backend", "frontend", "integration", "playwright"]
+groups = ["backend-core", "backend-integration", "backend-personnel", "backend-business", "backend-other"]
+jobs = groups + ["frontend", "integration", "playwright"]
 
 
 def validate(data, secret, head):
@@ -38,8 +39,8 @@ if __name__ == "__main__":
     scope = (validate(event["client_payload"], os.environ["SIGNING_KEY"], sha)
              if os.environ["GITHUB_EVENT_NAME"] == "repository_dispatch"
              else (event.get("inputs") or {}).get("scope", "all"))
-    if scope not in jobs + ["all"] or not re.fullmatch("[0-9a-f]{40}", sha):
+    if scope not in jobs + ["all", "backend"] or not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("Invalid scope or revision")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print("sha=" + sha, file=out)
-        print("jobs=" + json.dumps(jobs if scope == "all" else [scope]), file=out)
+        print("jobs=" + json.dumps(jobs if scope == "all" else groups if scope == "backend" else [scope]), file=out)

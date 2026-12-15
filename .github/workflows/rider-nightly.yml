@@ -8,7 +8,7 @@ on:
     inputs:
       scope:
         type: choice
-        options: [all, backend, frontend, integration, playwright]
+        options: [all, backend, backend-core, backend-integration, backend-personnel, backend-business, backend-other, frontend, integration, playwright]
         default: all
 permissions:
   contents: read
@@ -59,7 +59,7 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --depth=1 https://github.com/ltm0203/Knight-boss.git "$TARGET_SHA" 2>/dev/null
           git checkout -q --detach "$TARGET_SHA" 2>/dev/null
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
-      - if: matrix.scope == 'backend' || matrix.scope == 'integration'
+      - if: startsWith(matrix.scope, 'backend-') || matrix.scope == 'integration'
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
