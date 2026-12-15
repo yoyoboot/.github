@@ -20,12 +20,12 @@ jobs:
           body, key = os.environ['BODY'], os.environ['KEY']
           if not key or not hmac.compare_digest(hmac.digest(key.encode(), body.encode(), 'sha256').hex(), os.environ['SIGNATURE']):
               raise SystemExit('Invalid signature')
-          match = re.fullmatch(r'171:([0-9]{10}):([0-9]+):(success|failure|cancelled)', body)
+          match = re.fullmatch(r'171:([0-9]{10}):([0-9]+):(success|failure|cancelled|timed_out):([A-Za-z0-9_.\[\]-]+):(workflow_dispatch|workflow_run):([0-9]+):([0-9]+):(runner|preflight|release|health):([01])', body)
           if not match or abs(time.time() - int(match[1])) > 900:
               raise SystemExit('Invalid receipt')
           with open(os.environ['GITHUB_ENV'], 'a') as env:
-              print('CD_RUN=' + match[2], file=env)
-              print('CD_RESULT=' + match[3], file=env)
+              for name, value in zip(('RUN','RESULT','ACTOR','EVENT','START','END','PHASE','PREVIEW'), match.groups()[1:], strict=True):
+                  print('CD_' + name + '=' + value, file=env)
           PY
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

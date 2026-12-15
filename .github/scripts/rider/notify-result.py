@@ -40,10 +40,43 @@ def send(title, lines):
         raise SystemExit(1)
     print('Rider DingTalk notification sent.')
 
+beijing = datetime.timezone(datetime.timedelta(hours=8))
+now = datetime.datetime.now(beijing)
+
+
+def heading(title, label, stage):
+    return [f'### {title} · Knight-boss', f'📍 {label}：{stage}',
+            f'🕒 通知时间：{now:%Y-%m-%d %H:%M:%S}（北京时间）']
+
+
 if 'CD_RESULT' in env:
-    result = {'success': '成功', 'failure': '失败', 'cancelled': '取消'}[env['CD_RESULT']]
-    title = 'Rider 171 测试部署' + result
-    send(title, [f'### {title}', f'[查看部署日志](https://github.com/ltm0203/Knight-boss/actions/runs/{int(env["CD_RUN"])})'])
+    status = env['CD_RESULT']
+    ok = status == 'success'
+    icon, result = {'success': ('✅', '成功'), 'failure': ('❌', '失败'),
+                    'cancelled': ('⏹️', '取消'), 'timed_out': ('❌', '超时')}[status]
+    preview = '【历史预览】' if env['CD_PREVIEW'] == '1' else ''
+    title = f'{preview}{icon} Rider 171 测试部署{result}'
+    phases = {'runner': ('Runner 接入与授权', '暂无'),
+              'preflight': ('环境预检', 'Runner 接入与授权'),
+              'release': ('镜像拉取、迁移与服务启动', '环境预检'),
+              'health': ('健康检查', '环境预检、发布脚本')}
+    stage, done = phases[env['CD_PHASE']]
+    lines = heading(title, '部署阶段', '健康检查通过' if ok else stage)
+    mode = '手动部署' if env['CD_EVENT'] == 'workflow_dispatch' else '自动部署'
+    lines += ['📦 分支：main', f"👤 触发人：{env['CD_ACTOR']} · {mode}"]
+    start, end = int(env['CD_START']), int(env['CD_END'])
+    if end >= start > 0:
+        first, last = (datetime.datetime.fromtimestamp(t, beijing) for t in (start, end))
+        minutes, seconds = divmod(end - start, 60)
+        lines.append(f'⏱️ 部署时间：{first:%Y-%m-%d %H:%M:%S} → {last:%Y-%m-%d %H:%M:%S}（耗时 **{minutes} 分 {seconds} 秒**）')
+    if ok:
+        lines += ['**部署结果**', '✅ 数据库迁移完成', '✅ 后端 API 正常', '✅ 管理端 Vue 正常',
+                  '✅ 移动端 UniApp 正常', '✅ 风神同步 Job 正常', '✅ 网关健康检查通过',
+                  '[进入测试环境](https://rider-dev.dev.52abp.com/)']
+    else:
+        lines.append(f'已确认完成：{done}。请查看部署日志核实现场。')
+    lines.append(f'[查看部署日志](https://github.com/ltm0203/Knight-boss/actions/runs/{int(env["CD_RUN"])})')
+    send(title, lines)
     raise SystemExit(0)
 
 repo, run_id = env['GITHUB_REPOSITORY'], env['GITHUB_RUN_ID']
@@ -128,17 +161,13 @@ else:
     stage = '镜像构建' if publish else '分支验证'
     detail = '请查看失败项的构建日志。固定标签尚未更新。' if publish else '请查看失败项的构建日志。'
 
-beijing = datetime.timezone(datetime.timedelta(hours=8))
-now = datetime.datetime.now(beijing)
 branch = env['SOURCE_REF'].removeprefix('refs/heads/')
 branch = re.sub(r'([\\`*_{}\[\]()#+.!|<>])', r'\\\1', branch)
 source_repo = 'ltm0203/Knight-boss'
 source_url = f"{env['GITHUB_SERVER_URL']}/{source_repo}"
 sha = env['SOURCE_SHA']
 stage_label = '跳过阶段' if superseded else '失败阶段' if publish and not success else '阶段'
-lines = [f'### {title} · Knight-boss',
-         f'📍 {stage_label}：{stage}',
-         f"🕒 通知时间：{now:%Y-%m-%d %H:%M:%S}（北京时间）"]
+lines = heading(title, stage_label, stage)
 build_timing = '无需构建' if no_changes else ('未开始' if len(image_jobs) == image_total and not build_steps else '暂无记录')
 if build_steps and all(step.get('completed_at') for step in build_steps):
     try:
