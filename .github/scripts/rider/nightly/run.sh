@@ -21,6 +21,11 @@ finish() {
       fi
     done
   } >> "$summary"
+  for profile in output/nightly/*.startup.jsonl; do
+    if [[ -f $profile ]]; then
+      jq -sc 'group_by(.phase)[] | {phase: .[0].phase, calls: length, totalMs: (map(.elapsedMilliseconds) | add)}' "$profile" >> "$log"
+    fi
+  done
   for trx in aspnet-core/TestResults/nightly-*/*.trx; do
     if [[ -f $trx ]]; then cat "$trx" >> "$log"; fi
   done
@@ -47,7 +52,7 @@ trap finish EXIT
         offline node ui-tests-playwright/scripts/nightly-recruitment.mjs
       else
         rc=0
-        offline env NODE_OPTIONS=--no-experimental-webstorage pnpm --dir vue test:unit:all --reporter=junit --outputFile=output/nightly.xml || rc=1
+        offline env TZ=Asia/Shanghai NODE_OPTIONS=--no-experimental-webstorage pnpm --dir vue test:unit:all --reporter=default --reporter=junit --outputFile=output/nightly.xml || rc=1
         python3 .github/scripts/nightly/report.py vue vue/output/nightly.xml || rc=1
         if offline pnpm --dir vue type:check:project; then
           echo "Vue type check and proxy verification passed" >> "$summary"
