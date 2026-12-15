@@ -49,8 +49,18 @@ trap finish EXIT
         rc=0
         offline env NODE_OPTIONS=--no-experimental-webstorage pnpm --dir vue test:unit:all --reporter=junit --outputFile=output/nightly.xml || rc=1
         python3 .github/scripts/nightly/report.py vue vue/output/nightly.xml || rc=1
-        offline pnpm --dir vue type:check:project || rc=1
-        offline pnpm --dir vue build || rc=1
+        if offline pnpm --dir vue type:check:project; then
+          echo "Vue type check and proxy verification passed" >> "$summary"
+        else
+          echo "Vue type check or proxy verification failed" >> "$summary"
+          rc=1
+        fi
+        if offline pnpm --dir vue build; then
+          echo "Vue production build passed" >> "$summary"
+        else
+          echo "Vue production build failed" >> "$summary"
+          rc=1
+        fi
         exit "$rc"
       fi ;;
     *) exit 2 ;;
