@@ -11,13 +11,18 @@ finish() {
   trap - EXIT
   set -o pipefail
   {
+    echo 'Passed | Failed | Skipped'
+    echo '--- | --- | ---'
     for report in output/nightly/*.json; do
       if [[ -f $report ]]; then
-        jq -r '[.passed,.failed,.skipped] | map(numbers) | @tsv' "$report" | grep -E '^[0-9[:space:]]+$' || true
+        jq -r '[.passed,.failed,.skipped] | map(numbers) | @tsv' "$report" | grep -E '^[0-9[:space:]]+$' | tr '\t' '|' || true
         cat "$report" >> "$log"
       fi
     done
   } >> "$summary"
+  for trx in aspnet-core/TestResults/nightly-*/*.trx; do
+    if [[ -f $trx ]]; then cat "$trx" >> "$log"; fi
+  done
   if [[ -f vue/output/nightly.xml ]]; then cat vue/output/nightly.xml >> "$log"; fi
   openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$log" \
     -out "$root/report.cms" "$root/.github/scripts/rider/nightly/report.crt"

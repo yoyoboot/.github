@@ -1,5 +1,7 @@
 name: Rider nightly regression
 on:
+  schedule:
+    - cron: '30 17 * * *'
   repository_dispatch:
     types: [rider-nightly-request]
   workflow_dispatch:
