@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -eu
+root=$PWD
+export CI=true
+log="$RUNNER_TEMP/diagnostics.log"
+cd source/src
+summary=$GITHUB_STEP_SUMMARY
+unset GITHUB_STEP_SUMMARY GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH
+finish() {
+  result=$?
+  trap - EXIT
+  set -o pipefail
+  {
+    for report in output/nightly/*.json; do
+      if [[ -f $report ]]; then
+        jq -r '[.passed,.failed,.skipped] | map(numbers) | @tsv' "$report" | grep -E '^[0-9[:space:]]+$' || true
+        cat "$report" >> "$log"
+      fi
+    done
+  } >> "$summary"
+  if [[ -f vue/output/nightly.xml ]]; then cat vue/output/nightly.xml >> "$log"; fi
+  openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$log" \
+    -out "$root/report.cms" "$root/.github/scripts/rider/nightly/report.crt"
+  exit "$result"
+}
+trap finish EXIT
+{
+  sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+  df -h .
+  case "$SCOPE" in
+    backend) pwsh -NoProfile -File .github/scripts/nightly/backend.ps1 ;;
+    integration) bash .github/scripts/nightly/services.sh ;;
+    frontend|playwright)
+      npm install -g pnpm@12.16.1
+      pnpm --dir vue install --frozen-lockfile
+      offline() { bash .github/scripts/nightly/offline.sh "$@"; }
+      if [[ $SCOPE == playwright ]]; then
+        pnpm --dir ui-tests-playwright install --frozen-lockfile
+        pnpm --dir ui-tests-playwright exec playwright install --with-deps chromium --only-shell
+        offline node ui-tests-playwright/scripts/nightly-recruitment.mjs
+      else
+        rc=0
+        offline pnpm --dir vue test:unit:all --reporter=junit --outputFile=output/nightly.xml || rc=1
+        python3 .github/scripts/nightly/report.py vue vue/output/nightly.xml || rc=1
+        offline pnpm --dir vue type:check:project || rc=1
+        offline pnpm --dir vue build || rc=1
+        exit "$rc"
+      fi ;;
+    *) exit 2 ;;
+  esac
+} >"$log" 2>&1
