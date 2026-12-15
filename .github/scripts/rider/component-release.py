@@ -20,7 +20,7 @@ COMPONENTS = {
     "uni-app": ("uniapp", "UNIAPP_IMAGE"),
 }
 BACKEND = {"hostapi", "fengshensyncjob", "migrator"}
-ACTIVE_BRANCHES = {"hotfix/lrs-prod-oa": "hotfix-lrs-prod-oa"}
+ACTIVE_BRANCHES = {"main": "main", "hotfix/lrs-prod-oa": "hotfix-lrs-prod-oa"}
 LABEL = "com.chiranyun.rider.release-manifest"
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")

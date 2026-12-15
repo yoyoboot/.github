@@ -48,7 +48,7 @@ jobs:
           SIGNATURE: ${{ github.event.client_payload.signature }}
         run: python3 .github/scripts/rider/verify-request.py
       - name: Check out candidate for component planning
-        if: ${{ steps.validate.outputs.build_mode == 'publish' && steps.validate.outputs.source_ref == 'refs/heads/hotfix/lrs-prod-oa' }}
+        if: ${{ steps.validate.outputs.build_mode == 'publish' && (steps.validate.outputs.source_ref == 'refs/heads/hotfix/lrs-prod-oa' || steps.validate.outputs.source_ref == 'refs/heads/main') }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: ltm0203/Knight-boss
@@ -59,7 +59,7 @@ jobs:
           fetch-depth: 1
       - name: Plan changed components
         id: plan
-        if: ${{ steps.validate.outputs.build_mode == 'publish' && steps.validate.outputs.source_ref == 'refs/heads/hotfix/lrs-prod-oa' }}
+        if: ${{ steps.validate.outputs.build_mode == 'publish' && (steps.validate.outputs.source_ref == 'refs/heads/hotfix/lrs-prod-oa' || steps.validate.outputs.source_ref == 'refs/heads/main') }}
         shell: bash
         env:
           IMAGE_REGISTRY: ${{ vars.RIDER_IMAGE_REGISTRY }}
@@ -67,6 +67,7 @@ jobs:
           IMAGE_USERNAME: ${{ vars.RIDER_IMAGE_USERNAME }}
           IMAGE_PASSWORD: ${{ secrets.RIDER_IMAGE_PASSWORD }}
           SOURCE_SHA: ${{ steps.validate.outputs.source_sha }}
+          SOURCE_REF: ${{ steps.validate.outputs.source_ref }}
           SOURCE_EVENT: ${{ steps.validate.outputs.source_event }}
         run: |
           set -euo pipefail
@@ -75,7 +76,7 @@ jobs:
           trap 'timeout --kill-after=5s 15s docker logout "$IMAGE_REGISTRY" || true' EXIT
           options=()
           if [[ "$SOURCE_EVENT" == workflow_dispatch ]]; then options+=(--full); fi
-          python3 .github/scripts/rider/component-release.py plan source "$IMAGE_REGISTRY/$IMAGE_REPOSITORY" hotfix/lrs-prod-oa "$SOURCE_SHA" "$RUNNER_TEMP/component-plan.json" "${options[@]}"
+          python3 .github/scripts/rider/component-release.py plan source "$IMAGE_REGISTRY/$IMAGE_REPOSITORY" "${SOURCE_REF#refs/heads/}" "$SOURCE_SHA" "$RUNNER_TEMP/component-plan.json" "${options[@]}"
           echo 'enabled=true' >> "$GITHUB_OUTPUT"
       - name: Record component plan
         if: ${{ steps.plan.outputs.enabled == 'true' && steps.plan.outputs.images != '[]' }}

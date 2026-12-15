@@ -21,6 +21,31 @@ if parsed.scheme != 'https' or parsed.netloc != 'oapi.dingtalk.com' or parsed.pa
     print('::warning::Rider notification webhook is not a supported DingTalk robot URL.')
     raise SystemExit(1)
 
+def send(title, lines):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    timestamp = str(int(now.timestamp() * 1000))
+    signature = hmac.digest(secret.encode(), (timestamp + '\n' + secret).encode(), hashlib.sha256)
+    suffix = urllib.parse.urlencode({'timestamp': timestamp, 'sign': base64.b64encode(signature).decode()})
+    uri = parsed._replace(query=f'{parsed.query}&{suffix}', fragment='').geturl()
+    payload = {'msgtype': 'markdown', 'markdown': {'title': title, 'text': '\n\n'.join(lines)}}
+    request = urllib.request.Request(uri, data=json.dumps(payload, ensure_ascii=False).encode(),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            receipt = json.load(response)
+        if receipt.get('errcode') != 0:
+            raise ValueError('DingTalk rejected the message')
+    except (OSError, ValueError, AttributeError):
+        print('::warning::Rider DingTalk notification failed. The image build result is unchanged.')
+        raise SystemExit(1)
+    print('Rider DingTalk notification sent.')
+
+if 'CD_RESULT' in env:
+    result = {'success': '成功', 'failure': '失败', 'cancelled': '取消'}[env['CD_RESULT']]
+    title = 'Rider 171 测试部署' + result
+    send(title, [f'### {title}', f'[查看部署日志](https://github.com/ltm0203/Knight-boss/actions/runs/{int(env["CD_RUN"])})'])
+    raise SystemExit(0)
+
 repo, run_id = env['GITHUB_REPOSITORY'], env['GITHUB_RUN_ID']
 run_url = f"{env['GITHUB_SERVER_URL']}/{repo}/actions/runs/{run_id}"
 publish = env['BUILD_MODE'] == 'publish'
@@ -85,7 +110,9 @@ elif superseded:
 elif success:
     title = '✅ Rider 镜像发布成功' if publish else '✅ Rider 构建验证通过'
     stage = '固定标签发布' if publish else '分支验证'
-    detail = f'{deployment} 等待手动部署。' if publish else '分支验证完成，镜像留在构建 runner。'
+    detail = '分支验证完成，镜像留在构建 runner。'
+    if publish:
+        detail = '171 测试镜像已就绪。' if release_branch == 'main' else f'{deployment} 等待手动部署。'
     if publish and image_total < len(all_images):
         detail += ' 未变化组件复用原有效镜像。'
 elif publish and build_result == 'success':
@@ -162,19 +189,6 @@ for item, phase, url in failures:
 if publish or not failures:
     lines.append(('🧭 跳过原因：' if superseded else '🧭 说明：') + detail)
 
-timestamp = str(int(now.timestamp() * 1000))
-signature = hmac.digest(secret.encode(), (timestamp + '\n' + secret).encode(), hashlib.sha256)
-suffix = urllib.parse.urlencode({'timestamp': timestamp, 'sign': base64.b64encode(signature).decode()})
-uri = parsed._replace(query=f'{parsed.query}&{suffix}', fragment='').geturl()
-payload = {'msgtype': 'markdown', 'markdown': {'title': title, 'text': '\n\n'.join(lines)}}
-request = urllib.request.Request(uri, data=json.dumps(payload, ensure_ascii=False).encode(),
-                                 headers={'Content-Type': 'application/json'}, method='POST')
-try:
-    with urllib.request.urlopen(request, timeout=15) as response:
-        receipt = json.load(response)
-    if receipt.get('errcode') != 0:
-        raise ValueError('DingTalk rejected the message')
-except (OSError, ValueError, AttributeError):
-    print('::warning::Rider DingTalk notification failed. The image build result is unchanged.')
-    raise SystemExit(1)
-print('Rider DingTalk notification sent.')
+if publish and success and not superseded and not no_changes and release_branch == 'main':
+    lines.append('[部署最新测试镜像到 171](https://github.com/ltm0203/Knight-boss/actions/workflows/deploy-test.yml)')
+send(title, lines)

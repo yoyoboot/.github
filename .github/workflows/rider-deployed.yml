@@ -1,0 +1,37 @@
+name: Notify Rider test deployment
+on:
+  repository_dispatch:
+    types: [rider-test-deploy-result]
+permissions:
+  contents: read
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check deployment receipt
+        env:
+          BODY: ${{ github.event.client_payload.body }}
+          SIGNATURE: ${{ github.event.client_payload.signature }}
+          KEY: ${{ secrets.RIDER_DISPATCH_HMAC_SECRET }}
+        run: |
+          python3 - <<'PY'
+          import hmac, os, re, time
+          body, key = os.environ['BODY'], os.environ['KEY']
+          if not key or not hmac.compare_digest(hmac.digest(key.encode(), body.encode(), 'sha256').hex(), os.environ['SIGNATURE']):
+              raise SystemExit('Invalid signature')
+          match = re.fullmatch(r'171:([0-9]{10}):([0-9]+):(success|failure|cancelled)', body)
+          if not match or abs(time.time() - int(match[1])) > 900:
+              raise SystemExit('Invalid receipt')
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              print('CD_RUN=' + match[2], file=env)
+              print('CD_RESULT=' + match[3], file=env)
+          PY
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Notify DingTalk
+        env:
+          NOTIFY_WEBHOOK: ${{ secrets.RIDER_BUILD_NOTIFY_WEBHOOK }}
+          NOTIFY_SECRET: ${{ secrets.RIDER_BUILD_NOTIFY_SECRET }}
+        run: python3 .github/scripts/rider/notify-result.py
