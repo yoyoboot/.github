@@ -41,6 +41,18 @@ if __name__ == "__main__":
              else (event.get("inputs") or {}).get("scope", "all"))
     if scope not in jobs + ["all", "backend"] or not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("Invalid scope or revision")
+    skip = False
+    if os.environ["GITHUB_EVENT_NAME"] == "schedule":
+        from history import derive, previous
+        import subprocess
+        try:
+            last = previous(derive(), os.environ["GITHUB_RUN_ID"])
+            skip = bool(last and last.get("sha") == sha)
+            if skip:
+                print("Same revision as the last complete regression. Skipping tests and notification.")
+        except subprocess.CalledProcessError:
+            print("::warning::No accessible comparison evidence. Running all suites.")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        print("skip=" + str(skip).lower(), file=out)
         print("sha=" + sha, file=out)
         print("jobs=" + json.dumps(jobs if scope == "all" else groups if scope == "backend" else [scope]), file=out)

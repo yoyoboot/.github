@@ -17,7 +17,11 @@ jobs:
     if: github.repository == 'yoyoboot/.github' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      skip: ${{ steps.plan.outputs.skip }}
       sha: ${{ steps.plan.outputs.sha }}
       jobs: ${{ steps.plan.outputs.jobs }}
     steps:
@@ -26,12 +30,14 @@ jobs:
           persist-credentials: false
       - id: plan
         env:
+          GH_TOKEN: ${{ github.token }}
           SOURCE_TOKEN: ${{ secrets.RIDER_PRIVATE_SOURCE_PAT }}
           SIGNING_KEY: ${{ secrets.RIDER_DISPATCH_HMAC_SECRET }}
-        run: python3 .github/scripts/rider/nightly/plan.py
+        run: /usr/bin/python3 .github/scripts/rider/nightly/plan.py
 
   test:
     needs: plan
+    if: needs.plan.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -110,7 +116,7 @@ jobs:
 
   quality:
     needs: [plan, test]
-    if: "!cancelled() && needs.plan.result == 'success' && github.run_attempt == 1 && contains(needs.plan.outputs.jobs, 'frontend') && contains(needs.plan.outputs.jobs, 'playwright')"
+    if: "!cancelled() && needs.plan.outputs.skip != 'true' && needs.plan.result == 'success' && github.run_attempt == 1 && contains(needs.plan.outputs.jobs, 'frontend') && contains(needs.plan.outputs.jobs, 'playwright')"
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -130,9 +136,11 @@ jobs:
       - name: Compare complete run with previous evidence
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ needs.plan.outputs.sha }}
           SIGNING_KEY: ${{ secrets.RIDER_DISPATCH_HMAC_SECRET }}
         run: /usr/bin/python3 .github/scripts/rider/nightly/history.py aggregate
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: hashFiles('baseline.idx') != ''
         with:
           path: baseline.idx
           name: nightly-baseline

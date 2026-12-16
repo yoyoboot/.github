@@ -1,4 +1,4 @@
-name: Rider nightly quality card
+name: Rider nightly quality report
 on:
   workflow_run:
     workflows: ["Rider nightly regression"]
@@ -6,6 +6,7 @@ on:
     branches: [main]
 permissions:
   actions: read
+  id-token: write
   contents: read
 jobs:
   notify:

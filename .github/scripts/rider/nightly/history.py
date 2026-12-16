@@ -76,6 +76,12 @@ def previous(key, before):
 def aggregate():
     key = derive()
     rows = {}
+    missing = [scope for scope in SCOPES if not (Path("indices") / (scope + ".idx")).is_file()]
+    if missing:
+        with open(env["GITHUB_STEP_SUMMARY"], "a") as out:
+            print("未形成完整记录，缺少分组 " + ", ".join(missing), file=out)
+        print("::warning::Partial results only. No full baseline.")
+        return
     for scope in sorted(SCOPES):
         section = read(Path("indices") / (scope + ".idx"), key)
         if section["job"] != scope or section["run"] != env["GITHUB_RUN_ID"]:
@@ -93,7 +99,7 @@ def aggregate():
             print(f"| {label} | {value} |", file=out)
     prior.update({k: v for k, v in rows.items() if v[0] != "skipped"})
     past.update(k for k, v in rows.items() if v[0] == "failed")
-    seal(Path("baseline.idx"), dict(run=env["GITHUB_RUN_ID"], rows=rows,
+    seal(Path("baseline.idx"), dict(run=env["GITHUB_RUN_ID"], sha=env["TARGET_SHA"], rows=rows,
                                    last=prior, failed=sorted(past)), key)
 
 
@@ -116,11 +122,11 @@ def card():
         f"repos/yoyoboot/.github/actions/runs/{number}/attempts/1/jobs?per_page=100"]))["jobs"]
     outcomes = {job["name"]: job["conclusion"] for job in jobs}
     full = all(f"test ({scope})" in outcomes for scope in SCOPES)
-    if not full and run["event"] != "schedule":
+    if not full and (run["event"] != "schedule" or outcomes.get("plan") == "success" and not any(k.startswith("test (") for k in outcomes)):
         print("Partial run: no group notification.")
         return
     data = dict(run=number, result=run["conclusion"], start=run["run_started_at"], end=run["updated_at"])
-    if full and outcomes.get("quality") == "success":
+    if full and outcomes.get("quality") == "success" and any(a["name"] == "nightly-baseline" for a in json.loads(subprocess.check_output(["gh", "api", f"repos/yoyoboot/.github/actions/runs/{number}/artifacts?per_page=100"]))["artifacts"]):
         key = derive()
         with tempfile.TemporaryDirectory() as dest:
             subprocess.run(["gh", "run", "download", str(number), "-R", "yoyoboot/.github",
@@ -131,7 +137,50 @@ def card():
         old = previous(key, number)
         counts, changes, _, _ = statistics(baseline["rows"], old)
         data.update(counts=counts, changes=changes, previous=old["run"] if old else None)
+    if full:
+        try:
+            data.update(publish(number, outcomes))
+        except Exception as exc:
+            print(f"::warning::Report publication unavailable ({type(exc).__name__}).")
+            data["publishFailed"] = True
     Path("nightly-card.json").write_text(json.dumps(data))
+
+
+def publish(number, outcomes):
+    import urllib.request
+    from urllib.error import HTTPError
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    api = "https://api.github.com/repos/yoyoboot/.github/actions"
+    artifacts = json.loads(subprocess.check_output(["gh", "api",
+        f"repos/yoyoboot/.github/actions/runs/{number}/artifacts?per_page=100"]))["artifacts"]
+    links = {}
+    for artifact in artifacts:
+        scope = artifact["name"].removesuffix("-1")
+        if scope not in SCOPES or artifact["name"] != scope + "-1":
+            continue
+        req = urllib.request.Request(f"{api}/artifacts/{int(artifact['id'])}/zip",
+                                     headers={"Authorization": "Bearer " + env["GH_TOKEN"]})
+        try:
+            opener.open(req, timeout=15).close()
+        except HTTPError as redirect:
+            if redirect.code != 302:
+                raise
+            links[scope] = redirect.headers["Location"]
+    token = urllib.request.Request(env["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=rider-reports",
+        headers={"Authorization": "Bearer " + env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+    with urllib.request.urlopen(token, timeout=15) as response:
+        jwt = json.load(response)["value"]
+    payload = dict(run=number, links=links, jobs={k: outcomes[f"test ({k})"] for k in SCOPES})
+    req = urllib.request.Request("https://reports.dev.52abp.com/_publish",
+        data=json.dumps(payload).encode(), headers={"Authorization": "Bearer " + jwt,
+                                                  "Content-Type": "application/json"})
+    with opener.open(req, timeout=150) as response:
+        return json.load(response)
 
 
 if __name__ == "__main__":

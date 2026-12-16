@@ -30,9 +30,10 @@ finish() {
     if [[ -f $trx ]]; then cat "$trx" >> "$log"; fi
   done
   if [[ -f vue/output/nightly.xml ]]; then cat vue/output/nightly.xml >> "$log"; fi
+  printf '\n@@RIDER_REVISION@@%s\n' "$TARGET_SHA" >> "$log"
   gzip -1 "$log"
   openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$log.gz" \
-    -out "$root/report.cms" "$root/.github/scripts/rider/nightly/report.crt"
+    -out "$root/report.cms" "$root/.github/scripts/rider/nightly/report.crt" "$root/.github/scripts/rider/nightly/report-171.crt"
   exit "$result"
 }
 trap finish EXIT

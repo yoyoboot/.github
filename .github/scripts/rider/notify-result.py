@@ -21,17 +21,13 @@ if parsed.scheme != 'https' or parsed.netloc != 'oapi.dingtalk.com' or parsed.pa
     print('::warning::Rider notification webhook is not a supported DingTalk robot URL.')
     raise SystemExit(1)
 
-def send(title, lines, button=None):
+def send(title, lines):
     now = datetime.datetime.now(datetime.timezone.utc)
     timestamp = str(int(now.timestamp() * 1000))
     signature = hmac.digest(secret.encode(), (timestamp + '\n' + secret).encode(), hashlib.sha256)
     suffix = urllib.parse.urlencode({'timestamp': timestamp, 'sign': base64.b64encode(signature).decode()})
     uri = parsed._replace(query=f'{parsed.query}&{suffix}', fragment='').geturl()
     payload = {'msgtype': 'markdown', 'markdown': {'title': title, 'text': '\n\n'.join(lines)}}
-    if button:
-        payload = {"msgtype": "actionCard", "actionCard": {
-            "title": title, "text": "\n\n".join(lines),
-            "singleTitle": "查看回归报告", "singleURL": button}}
     request = urllib.request.Request(uri, data=json.dumps(payload, ensure_ascii=False).encode(),
                                      headers={'Content-Type': 'application/json'}, method='POST')
     try:
@@ -60,7 +56,7 @@ if env.get("NIGHTLY_CARD"):
                   for field in ("start", "end"))
     minutes, seconds = divmod(int((end - start).total_seconds()), 60)
     status = "✅ 通过" if report["result"] == "success" else "❌ 需要关注"
-    if "counts" not in report:
+    if "counts" not in report or report.get("issues"):
         status = "⚠️ 报告不完整"
     title = "Rider 每日回归 · " + status
     lines = [f"### {title}", f"dev-1021 · {start:%Y-%m-%d %H:%M} 北京时间 · {minutes} 分 {seconds} 秒"]
@@ -72,12 +68,24 @@ if env.get("NIGHTLY_CARD"):
             lines.append(f"对比 #{int(report['previous'])}")
             for group in (("新增失败", "首次发现失败", "复发"), ("持续失败", "恢复", "缺失")):
                 lines.append(" · ".join(f"{key} {changes.get(key, 0)}" for key in group))
-        else:
+        elif not report.get("issues"):
             lines.append("首次完整基线")
     else:
         lines.append("本次未形成完整基线，请查看失败或中断的作业。")
-    lines.append(f"运行 #{run}")
-    send(title, lines, f"https://github.com/yoyoboot/.github/actions/runs/{run}")
+    if report.get("issues"):
+        lines.append("未完成分组：" + "、".join(report["issues"]))
+    if report.get("publishFailed"):
+        lines.append("HTML 发布未完成，请查看 CI 运行。")
+    links = []
+    if report.get("url"):
+        links.append(f"[查看测试报告]({report['url']})")
+    if report.get("sha"):
+        links.append(f"[查看提交 {report['sha'][:10]}](https://github.com/ltm0203/Knight-boss/commit/{report['sha']})")
+    links.append(f"[CI 运行 #{run}](https://github.com/yoyoboot/.github/actions/runs/{run})")
+    lines.append(" ｜ ".join(links))
+    send(title, lines)
+    if report.get("publishFailed"):
+        raise SystemExit(1)
     raise SystemExit(0)
 
 if 'CD_RESULT' in env:
