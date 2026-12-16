@@ -184,11 +184,19 @@ def publish(number, outcomes, artifacts):
     with urllib.request.urlopen(token, timeout=15) as response:
         jwt = json.load(response)["value"]
     payload = dict(run=number, links=links, jobs={k: outcomes[f"test ({k})"] for k in SCOPES})
-    req = urllib.request.Request("https://reports.dev.52abp.com/_publish",
-        data=json.dumps(payload).encode(), headers={"Authorization": "Bearer " + jwt,
-                                                  "Content-Type": "application/json"})
-    with opener.open(req, timeout=150) as response:
-        return json.load(response)
+    import time
+    for _ in range(36):
+        req = urllib.request.Request("https://reports.dev.52abp.com/_publish",
+            data=json.dumps(payload).encode(), headers={"Authorization": "Bearer " + jwt,
+                                                      "Content-Type": "application/json"})
+        with opener.open(req, timeout=25) as response:
+            if response.status == 200:
+                return json.load(response)
+            if response.status != 202:
+                raise ValueError("Unexpected publication status")
+        payload = dict(run=number)
+        time.sleep(2)
+    raise TimeoutError("Report generation did not finish")
 
 
 if __name__ == "__main__":
