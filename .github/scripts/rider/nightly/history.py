@@ -116,7 +116,15 @@ def statistics(rows, old):
 
 
 def card():
-    run = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
+    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+    if env["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+        run_id = int(event["inputs"]["run_id"])
+        run = json.loads(subprocess.check_output(["gh", "api", f"repos/yoyoboot/.github/actions/runs/{run_id}"]))
+        if (run["path"] != ".github/workflows/rider-nightly.yml" or run["head_branch"] != "main"
+                or run["status"] != "completed" or run["run_attempt"] != 1):
+            raise ValueError("Expected a completed main regression")
+    else:
+        run = event["workflow_run"]
     number = int(run["id"])
     jobs = json.loads(subprocess.check_output(["gh", "api",
         f"repos/yoyoboot/.github/actions/runs/{number}/attempts/1/jobs?per_page=100"]))["jobs"]
@@ -126,7 +134,9 @@ def card():
         print("Partial run: no group notification.")
         return
     data = dict(run=number, result=run["conclusion"], start=run["run_started_at"], end=run["updated_at"])
-    if full and outcomes.get("quality") == "success" and any(a["name"] == "nightly-baseline" for a in json.loads(subprocess.check_output(["gh", "api", f"repos/yoyoboot/.github/actions/runs/{number}/artifacts?per_page=100"]))["artifacts"]):
+    artifacts = json.loads(subprocess.check_output(["gh", "api",
+        f"repos/yoyoboot/.github/actions/runs/{number}/artifacts?per_page=100"]))["artifacts"]
+    if full and any(item["name"] == "nightly-baseline" for item in artifacts):
         key = derive()
         with tempfile.TemporaryDirectory() as dest:
             subprocess.run(["gh", "run", "download", str(number), "-R", "yoyoboot/.github",
@@ -136,17 +146,17 @@ def card():
             raise ValueError("Wrong report")
         old = previous(key, number)
         counts, changes, _, _ = statistics(baseline["rows"], old)
-        data.update(counts=counts, changes=changes, previous=old["run"] if old else None)
+        data.update(counts=counts, changes=changes, sha=baseline.get("sha"), previous=old["run"] if old else None)
     if full:
         try:
-            data.update(publish(number, outcomes))
+            data.update(publish(number, outcomes, artifacts))
         except Exception as exc:
             print(f"::warning::Report publication unavailable ({type(exc).__name__}).")
             data["publishFailed"] = True
     Path("nightly-card.json").write_text(json.dumps(data))
 
 
-def publish(number, outcomes):
+def publish(number, outcomes, artifacts):
     import urllib.request
     from urllib.error import HTTPError
 
@@ -156,8 +166,6 @@ def publish(number, outcomes):
 
     opener = urllib.request.build_opener(NoRedirect)
     api = "https://api.github.com/repos/yoyoboot/.github/actions"
-    artifacts = json.loads(subprocess.check_output(["gh", "api",
-        f"repos/yoyoboot/.github/actions/runs/{number}/artifacts?per_page=100"]))["artifacts"]
     links = {}
     for artifact in artifacts:
         scope = artifact["name"].removesuffix("-1")

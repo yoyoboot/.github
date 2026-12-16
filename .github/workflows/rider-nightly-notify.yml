@@ -1,5 +1,15 @@
 name: Rider nightly quality report
 on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Completed full regression run to publish again
+        required: true
+        type: string
+      notify:
+        description: Send a new Markdown notification
+        type: boolean
+        default: false
   workflow_run:
     workflows: ["Rider nightly regression"]
     types: [completed]
@@ -12,9 +22,11 @@ jobs:
   notify:
     if: >-
       github.repository == 'yoyoboot/.github' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.path == '.github/workflows/rider-nightly.yml' &&
-      github.event.workflow_run.run_attempt == 1
+      github.event.workflow_run.run_attempt == 1))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -29,9 +41,12 @@ jobs:
           SIGNING_KEY: ${{ secrets.RIDER_DISPATCH_HMAC_SECRET }}
         run: /usr/bin/python3 .github/scripts/rider/nightly/history.py card
       - name: Notify the CI group
-        if: hashFiles('nightly-card.json') != ''
+        if: hashFiles('nightly-card.json') != '' && (github.event_name == 'workflow_run' || inputs.notify)
         env:
           NOTIFY_WEBHOOK: ${{ secrets.RIDER_BUILD_NOTIFY_WEBHOOK }}
           NOTIFY_SECRET: ${{ secrets.RIDER_BUILD_NOTIFY_SECRET }}
           NIGHTLY_CARD: nightly-card.json
         run: python3 .github/scripts/rider/notify-result.py
+      - name: Confirm report publication
+        if: hashFiles('nightly-card.json') != ''
+        run: jq -e 'has("url") and (.publishFailed != true)' nightly-card.json > /dev/null
