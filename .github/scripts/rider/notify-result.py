@@ -21,13 +21,17 @@ if parsed.scheme != 'https' or parsed.netloc != 'oapi.dingtalk.com' or parsed.pa
     print('::warning::Rider notification webhook is not a supported DingTalk robot URL.')
     raise SystemExit(1)
 
-def send(title, lines):
+def send(title, lines, button=None):
     now = datetime.datetime.now(datetime.timezone.utc)
     timestamp = str(int(now.timestamp() * 1000))
     signature = hmac.digest(secret.encode(), (timestamp + '\n' + secret).encode(), hashlib.sha256)
     suffix = urllib.parse.urlencode({'timestamp': timestamp, 'sign': base64.b64encode(signature).decode()})
     uri = parsed._replace(query=f'{parsed.query}&{suffix}', fragment='').geturl()
     payload = {'msgtype': 'markdown', 'markdown': {'title': title, 'text': '\n\n'.join(lines)}}
+    if button:
+        payload = {"msgtype": "actionCard", "actionCard": {
+            "title": title, "text": "\n\n".join(lines),
+            "singleTitle": "查看回归报告", "singleURL": button}}
     request = urllib.request.Request(uri, data=json.dumps(payload, ensure_ascii=False).encode(),
                                      headers={'Content-Type': 'application/json'}, method='POST')
     try:
@@ -36,7 +40,7 @@ def send(title, lines):
         if receipt.get('errcode') != 0:
             raise ValueError('DingTalk rejected the message')
     except (OSError, ValueError, AttributeError):
-        print('::warning::Rider DingTalk notification failed. The image build result is unchanged.')
+        print('::warning::Rider DingTalk notification failed. The original workflow result is unchanged.')
         raise SystemExit(1)
     print('Rider DingTalk notification sent.')
 
@@ -48,6 +52,33 @@ def heading(title, label, stage):
     return [f'### {title} · Knight-boss', f'📍 {label}：{stage}',
             f'🕒 通知时间：{now:%Y-%m-%d %H:%M:%S}（北京时间）']
 
+
+if env.get("NIGHTLY_CARD"):
+    report = json.loads(Path(env["NIGHTLY_CARD"]).read_text())
+    run = int(report["run"])
+    start, end = (datetime.datetime.fromisoformat(report[field].replace("Z", "+00:00")).astimezone(beijing)
+                  for field in ("start", "end"))
+    minutes, seconds = divmod(int((end - start).total_seconds()), 60)
+    status = "✅ 通过" if report["result"] == "success" else "❌ 需要关注"
+    if "counts" not in report:
+        status = "⚠️ 报告不完整"
+    title = "Rider 每日回归 · " + status
+    lines = [f"### {title}", f"dev-1021 · {start:%Y-%m-%d %H:%M} 北京时间 · {minutes} 分 {seconds} 秒"]
+    if "counts" in report:
+        counts, changes = report["counts"], report["changes"]
+        lines.append(" · ".join(f"{label} **{counts.get(key, 0)}**" for key, label in
+                                (("passed", "通过"), ("failed", "失败"), ("skipped", "跳过"))))
+        if report.get("previous"):
+            lines.append(f"对比 #{int(report['previous'])}")
+            for group in (("新增失败", "首次发现失败", "复发"), ("持续失败", "恢复", "缺失")):
+                lines.append(" · ".join(f"{key} {changes.get(key, 0)}" for key in group))
+        else:
+            lines.append("首次完整基线")
+    else:
+        lines.append("本次未形成完整基线，请查看失败或中断的作业。")
+    lines.append(f"运行 #{run}")
+    send(title, lines, f"https://github.com/yoyoboot/.github/actions/runs/{run}")
+    raise SystemExit(0)
 
 if 'CD_RESULT' in env:
     status = env['CD_RESULT']

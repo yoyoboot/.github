@@ -1,0 +1,36 @@
+name: Rider nightly quality card
+on:
+  workflow_run:
+    workflows: ["Rider nightly regression"]
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  notify:
+    if: >-
+      github.repository == 'yoyoboot/.github' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/rider-nightly.yml' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Ensure authenticated encryption is available
+        run: /usr/bin/python3 -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM' || sudo apt-get install -y python3-cryptography
+      - name: Read authenticated counters for full runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.RIDER_DISPATCH_HMAC_SECRET }}
+        run: /usr/bin/python3 .github/scripts/rider/nightly/history.py card
+      - name: Notify the CI group
+        if: hashFiles('nightly-card.json') != ''
+        env:
+          NOTIFY_WEBHOOK: ${{ secrets.RIDER_BUILD_NOTIFY_WEBHOOK }}
+          NOTIFY_SECRET: ${{ secrets.RIDER_BUILD_NOTIFY_SECRET }}
+          NIGHTLY_CARD: nightly-card.json
+        run: python3 .github/scripts/rider/notify-result.py

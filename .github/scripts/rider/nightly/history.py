@@ -56,13 +56,13 @@ def index():
     seal(Path(job + ".idx"), dict(run=env["GITHUB_RUN_ID"], job=job, rows=rows), key)
 
 
-def previous(key):
+def previous(key, before):
     # Only first attempts from this workflow may own a comparable baseline.
     api = 'repos/yoyoboot/.github/actions/artifacts?name=nightly-baseline&per_page=30'
     artifacts = json.loads(subprocess.check_output(["gh", "api", api]))["artifacts"]
     for item in sorted(artifacts, key=lambda a: a["workflow_run"]["id"], reverse=True):
         run = item["workflow_run"]["id"]
-        if item["expired"] or run >= int(env["GITHUB_RUN_ID"]):
+        if item["expired"] or run >= int(before):
             continue
         with tempfile.TemporaryDirectory() as dest:
             subprocess.run(["gh", "run", "download", str(run), "-R", "yoyoboot/.github",
@@ -83,15 +83,8 @@ def aggregate():
         if rows.keys() & section["rows"].keys():
             raise ValueError("Duplicate cases in backend partitions")
         rows.update(section["rows"])
-    old = previous(key)
-    current = dict(rows=rows, issues=[])
-    prior = old["last"] if old else {}
-    past = set(old["failed"]) if old else set()
-    # Preserve unresolved failures through skips and removals.
-    history = ([{"rows": dict.fromkeys(past, ["failed"])}, {"rows": prior}, {"rows": old["rows"]}]
-               if old else [])
-    changes = Counter(compare(history, current).values())
-    counts = Counter(v[0] for v in rows.values())
+    old = previous(key, env["GITHUB_RUN_ID"])
+    counts, changes, prior, past = statistics(rows, old)
     with open(env["GITHUB_STEP_SUMMARY"], "a") as out:
         print("## Rider · 每日质量变化", file=out)
         print("对照运行 " + (old["run"] if old else "暂无完整记录"), file=out)
@@ -104,6 +97,43 @@ def aggregate():
                                    last=prior, failed=sorted(past)), key)
 
 
+def statistics(rows, old):
+    current = dict(rows=rows, issues=[])
+    prior = old["last"] if old else {}
+    past = set(old["failed"]) if old else set()
+    # Preserve unresolved failures through skips and removals.
+    history = ([{"rows": dict.fromkeys(past, ["failed"])}, {"rows": prior}, {"rows": old["rows"]}]
+               if old else [])
+    changes = Counter(compare(history, current).values())
+    counts = Counter(v[0] for v in rows.values())
+    return counts, changes, prior, past
+
+
+def card():
+    run = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
+    number = int(run["id"])
+    jobs = json.loads(subprocess.check_output(["gh", "api",
+        f"repos/yoyoboot/.github/actions/runs/{number}/attempts/1/jobs?per_page=100"]))["jobs"]
+    outcomes = {job["name"]: job["conclusion"] for job in jobs}
+    full = all(f"test ({scope})" in outcomes for scope in SCOPES)
+    if not full and run["event"] != "schedule":
+        print("Partial run: no group notification.")
+        return
+    data = dict(run=number, result=run["conclusion"], start=run["run_started_at"], end=run["updated_at"])
+    if full and outcomes.get("quality") == "success":
+        key = derive()
+        with tempfile.TemporaryDirectory() as dest:
+            subprocess.run(["gh", "run", "download", str(number), "-R", "yoyoboot/.github",
+                            "-n", "nightly-baseline", "-D", dest], check=True)
+            baseline = read(Path(dest) / "baseline.idx", key)
+        if baseline["run"] != str(number):
+            raise ValueError("Wrong report")
+        old = previous(key, number)
+        counts, changes, _, _ = statistics(baseline["rows"], old)
+        data.update(counts=counts, changes=changes, previous=old["run"] if old else None)
+    Path("nightly-card.json").write_text(json.dumps(data))
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "prepare":
         INDEX.write_bytes(derive())
@@ -111,3 +141,5 @@ if __name__ == "__main__":
         index()
     elif sys.argv[1] == "aggregate":
         aggregate()
+    elif sys.argv[1] == "card":
+        card()
