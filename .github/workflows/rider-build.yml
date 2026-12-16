@@ -139,7 +139,7 @@ jobs:
       - name: Push version image
         id: push-version
         if: ${{ env.BUILD_MODE == 'publish' }}
-        timeout-minutes: 26
+        timeout-minutes: 11
         shell: bash
         env:
           IMAGE_REGISTRY: ${{ vars.RIDER_IMAGE_REGISTRY }}
@@ -149,7 +149,7 @@ jobs:
         run: |
           image="${IMAGE_REGISTRY}/${IMAGE_REPOSITORY}:${VERSION_TAG}"
           docker tag "$LOCAL_TAG" "$image"
-          timeout_seconds=720
+          timeout_seconds=180
           for attempt in 1 2; do
             echo "Uploading $IMAGE_SELECTION (attempt $attempt/2, timeout ${timeout_seconds}s)"
             started=$SECONDS
@@ -162,6 +162,7 @@ jobs:
             if [[ "$attempt" == 1 ]]; then
               echo "::warning::Version upload exited with status $status. Retrying in 5 seconds."
               sleep 5
+              timeout_seconds=360
             fi
           done
           if (( status == 124 || (status == 137 && SECONDS - started >= timeout_seconds) )); then
