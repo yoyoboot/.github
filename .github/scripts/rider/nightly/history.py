@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from compare import SCOPES, compare
+from compare import SCOPES, compare, identity
 
 env = os.environ
 INDEX = Path(env["RUNNER_TEMP"]) / "nightly-index-key"
@@ -48,8 +48,8 @@ def index():
         seen = Counter()
         for name, state, _ in report["cases"]:
             seen[name] += 1
-            identity = json.dumps([report["scope"], name, seen[name]]).encode()
-            digest = hmac.digest(key, b"case\0" + identity, "sha256").hex()
+            case_id = json.dumps([*identity(report["scope"], name), seen[name]]).encode()
+            digest = hmac.digest(key, b"case\0" + case_id, "sha256").hex()
             rows[digest] = [state]
     if env["OUTCOME"] != "success" and not any(v == ["failed"] for v in rows.values()):
         raise ValueError("Execution failed outside test assertions")

@@ -11,6 +11,16 @@ SCOPES = {
 }
 
 
+def identity(scope, name):
+    # Keep previously observed identities across the 2026-12 fixture split.
+    if scope == "Rider.Domain.Tests" and ".SalaryRuleExecutionSelectionTests.Execution_selection_" in name:
+        scope = "Rider.Tests"
+        name = name.replace(".SalaryRuleExecutionSelectionTests.", ".SalaryRuleJobConflictTests.")
+    if scope == "Rider.Tests":
+        name = name.replace(".KnightAliOssOrganizationGrantTests.", ".KnightAliOssOrganizationPersonnelIntegrationTests.")
+    return scope, name
+
+
 def collect(logs, outcomes):
     issues, rows, shas, owners = [], {}, set(), {}
     for job, expected in SCOPES.items():
@@ -27,13 +37,15 @@ def collect(logs, outcomes):
             issues.append(f"{job} 存在测试断言以外的失败")
         for report in reports:
             shas.add(report["sha"])
+            if report.get("fileGaps"):
+                issues.append("Vue 未发现或重复分配文件 " + ", ".join(report["fileGaps"]))
             states = Counter(row[1] for row in report["cases"])
             if (report["status"] == "incomplete" or report.get("missingRequired") or not states["passed"]
                     or any(states[s] != report[s] for s in ("passed", "failed", "skipped"))):
                 issues.append(f"{job} 结果不完整")
             seen = Counter()
             for name, state, seconds in report["cases"]:
-                base = report["scope"] + " / " + name
+                base = " / ".join(identity(report["scope"], name))
                 if owners.setdefault(base, job) != job:
                     issues.append(f"跨组重复 {base}")
                 seen[base] += 1

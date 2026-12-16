@@ -74,6 +74,12 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
+      - name: Verify signed dispatch contract
+        if: matrix.scope == 'backend-core'
+        working-directory: source/src
+        run: |
+          /usr/bin/python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
+          /usr/bin/python3 -B tools/public-build-runner/tests/test_nightly.py
       - name: Verify report contracts
         if: matrix.scope == 'backend-core'
         working-directory: source/src
