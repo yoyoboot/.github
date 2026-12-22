@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: Completed run ID, or migration for the first publication
+        description: Completed run ID, migration, or packages to refresh downloads
         type: string
         required: true
       notify:
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 12
     outputs:
       publish: ${{ steps.site.outputs.publish }}
-      receipt: ${{ steps.site.outputs.receipt }}
+      receipt: ${{ steps.package.outputs.receipt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -41,6 +41,42 @@ jobs:
           SIGNING_KEY: ${{ secrets.RIDER_DISPATCH_HMAC_SECRET }}
           GH_TOKEN: ${{ github.token }}
         run: /usr/bin/python3 -B .github/scripts/rider/pages/build.py
+      - if: steps.site.outputs.publish == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/rider/pages/packages.py prepare
+      - if: steps.site.outputs.publish == 'yes'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: governance-quality
+          path: bundles/quality
+          retention-days: 30
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+      - if: steps.site.outputs.publish == 'yes'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: governance-nightly
+          path: bundles/nightly
+          retention-days: 30
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+      - if: steps.site.outputs.publish == 'yes'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: governance-all
+          path: bundles/
+          retention-days: 30
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+      - id: package
+        if: steps.site.outputs.publish == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/rider/pages/packages.py finish
       - if: steps.site.outputs.publish == 'yes'
         uses: actions/upload-pages-artifact@v3
         with:

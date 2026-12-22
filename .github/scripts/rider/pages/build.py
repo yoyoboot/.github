@@ -113,7 +113,7 @@ def main():
     reports = restore()
     changed = []
     send = inputs.get('notify')=='true'
-    for number in ([51119894209,50927828039] if source=='migration' else [int(source)]):
+    for number in ([51119894209,50927828039] if source=='migration' else [] if source=='packages' else [int(source)]):
         if any(rows and rows[0]['run']>number for rows in reports.values() if any(x['run']==number for x in rows)):
             raise ValueError('Cannot roll back a published report')
         kind,data,scheduled = collect(number)
@@ -127,12 +127,9 @@ def main():
         reports[kind] = complete if data['complete'] else [data]+complete
         changed.append(kind)
         send |= auto and scheduled and os.environ['GITHUB_RUN_ATTEMPT']=='1'
-    view.render(site,reports)
     (site/'reports.json').write_text(json.dumps(reports,ensure_ascii=False))
-    hashes = {str(f.relative_to(site)):hashlib.sha256(f.read_bytes()).hexdigest() for f in site.rglob('*') if f.is_file()}
-    receipt = dict(hashes=hashes,changed=changed,send=send)
+    Path('receipt.json').write_text(json.dumps(dict(changed=changed,send=send and bool(changed))))
     with open(os.environ['GITHUB_OUTPUT'],'a') as out:
-        print('receipt='+json.dumps(receipt),file=out)
         print('publish=yes',file=out)
 
 if __name__=='__main__':

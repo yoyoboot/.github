@@ -51,8 +51,21 @@ def card(kind,rows):
     return f"""<article><h2>{title}</h2>{warn}<small>{r['time']}　·　{r['sha'][:10]}　·　{r['seconds']//60} 分 {r['seconds']%60} 秒</small>
 {metrics(values)}<p>{delta}</p>{link}　　 {ci(r)}{details}</article>"""
 
-def render(site,reports):
-    (site/'index.html').write_text(page('工程质量总览',''.join(card(k,reports[k]) for k in ('quality','nightly'))))
+def download(links,kind,label):
+    item = links['files'][kind]
+    url = f"https://github.com/yoyoboot/.github/actions/runs/{links['delivery']}/artifacts/{item['id']}"
+    return f"""<a href="{url}" data-expiry="{item['expires_at']}">↓ {label} · {item['size_in_bytes']/1048576:.1f} MB</a>"""
+
+def render(site,reports,links):
+    body = f"""<article><h2>Agent 治理包</h2><section>{download(links,'all','下载完整治理包')}
+{download(links,'quality','质量包')}{download(links,'nightly','测试包')}</section>
+<small>最近完整批次 · 登录 GitHub 下载加密 ZIP · 保留 30 天，至 {links['files']['all']['expires_at'][:10]} UTC</small>
+<details><summary>在维护机直接下载并解密</summary>
+<p>在项目 src 目录执行，需维护机私钥和已登录的 GitHub CLI。</p>
+<pre>python tools/public-build-runner/governance.py --delivery {links['delivery']}</pre>
+<small>仅取一种时追加 --kind quality 或 --kind nightly。已下载可追加 --archive 文件路径。</small></details>
+<script>for(const a of document.querySelectorAll('[data-expiry]'))if(Date.parse(a.dataset.expiry)<Date.now())a.replaceWith('附件已过期')</script></article>"""
+    (site/'index.html').write_text(page('工程质量总览',body+''.join(card(k,reports[k]) for k in ('quality','nightly'))))
     q = next(x for x in reports['quality'] if x['complete'])
     s = q['stats']
     rows = ''
