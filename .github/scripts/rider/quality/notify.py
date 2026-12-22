@@ -59,7 +59,7 @@ def deliver():
         req=request.Request("https://reports.dev.52abp.com/_publish",data=json.dumps(payload).encode(),
                     headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         try:
-            with opener.open(req,timeout=20) as response:
+            with opener.open(req,timeout=45) as response:
                 if response.status==200:
                     result=json.load(response)
                     break
@@ -69,6 +69,11 @@ def deliver():
                   "server",ex.headers.get("Server","unknown")[:35],flush=True)
             if ex.code not in (404,502,503,504) or i>=15:
                 raise
+            time.sleep(4)
+            continue
+        except (error.URLError,TimeoutError,ConnectionError) as ex:
+            print("Gateway connection",type(getattr(ex,"reason",ex)).__name__,flush=True)
+            if i>=12:raise
             time.sleep(4)
             continue
         if i==0:print("Accepted for generation",flush=True)
