@@ -56,5 +56,11 @@ clones)
  npm install --prefix "$scripts" jscpd@5.4.4
  "$scripts/node_modules/.bin/jscpd" --min-lines 10 --min-tokens 70 --reporters json --output "$out" "$RUNNER_TEMP/scope"
  test -s "$out/jscpd-report.json"
+ git checkout -q --detach "$BASE_SHA"
+ mkdir "$RUNNER_TEMP/base" "$out/base"
+ RUNNER_TEMP="$RUNNER_TEMP/base" python3 "$scripts/scope.py" "$out/base"
+ "$scripts/node_modules/.bin/jscpd" --min-lines 10 --min-tokens 70 --reporters json --output "$out/base" "$RUNNER_TEMP/base/scope"
+ mv "$out/base/jscpd-report.json" "$out/baseline.json"
+ test -s "$out/baseline.json"
  ;;
 esac
