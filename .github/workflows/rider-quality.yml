@@ -1,0 +1,59 @@
+name: Rider code quality pilot
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        type: choice
+        options: [all, backend, frontend, clones]
+        default: all
+permissions:
+  contents: read
+jobs:
+  scan:
+    if: github.repository == 'yoyoboot/.github' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.scope == 'all' && '["backend","frontend","clones"]' || format('["{0}"]', inputs.scope)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PART: ${{ matrix.part }}
+      HEAD_SHA: a5dc0c2f978db672e312060db5ac36a1aa520cbe
+      BASE_SHA: 0a2816287cf73f78ecf2bf918a463f9120154c12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        if: matrix.part == 'backend'
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Read fixed revisions
+        env:
+          TOKEN: ${{ secrets.RIDER_PRIVATE_SOURCE_PAT }}
+        run: |
+          git init -q source
+          cd source
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --depth=1 https://github.com/ltm0203/Knight-boss.git "$HEAD_SHA" "$BASE_SHA" 2>/dev/null
+          git checkout -q --detach "$HEAD_SHA" 2>/dev/null
+      - name: Analyze private sources
+        run: |
+          mkdir evidence
+          bash .github/scripts/rider/quality/scan.sh >evidence/scan.log 2>&1
+      - name: Seal evidence
+        if: always()
+        run: |
+          tar czf - -C evidence . | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out report.cms .github/scripts/rider/nightly/report.crt .github/scripts/rider/nightly/report-171.crt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: quality-${{ matrix.part }}-${{ github.run_attempt }}
+          path: report.cms
+          retention-days: 7
+          if-no-files-found: error
