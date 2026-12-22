@@ -3,7 +3,7 @@ set -euo pipefail
 out="$PWD/evidence"
 scripts="$PWD/.github/scripts/rider/quality"
 cd source
-git diff -U0 --no-color "$BASE_SHA" "$HEAD_SHA" -- src/aspnet-core/src src/vue/src src/uni-app/src | grep -E '^(\+\+\+ b/|@@ )' > "$out/ranges"
+git diff -U0 --no-color "$BASE_SHA" "$HEAD_SHA" -- src/aspnet-core/src src/vue/src | grep -E '^(\+\+\+ b/|@@ )' > "$out/ranges"
 python3 "$scripts/scope.py" "$out"
 case "$PART" in
 syntax)

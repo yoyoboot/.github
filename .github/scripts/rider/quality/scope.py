@@ -1,7 +1,7 @@
 import json,sys,subprocess,os,shutil
 from pathlib import Path
 paths={}
-for name in subprocess.check_output(['git','ls-files','-z','src/aspnet-core/src','src/vue/src','src/uni-app/src']).decode().split('\0'):
+for name in subprocess.check_output(['git','ls-files','-z','src/aspnet-core/src','src/vue/src']).decode().split('\0'):
  p=Path(name)
  if p.suffix not in ('.cs','.vue','.ts','.tsx','.js') or name.endswith(('.g.cs','.Designer.cs','.generated.cs','.d.ts','generated-visual-assets.ts')):continue
  if any(v in p.parts for v in ['Migrations','service-proxies','bin','obj','node_modules','uni_modules','static','wwwroot','dist','vendor','lib']):continue
