@@ -4,7 +4,7 @@ on:
     inputs:
       scope:
         type: choice
-        options: [all, backend, frontend, clones]
+        options: [all, backend, frontend, clones, syntax]
         default: all
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.scope == 'all' && '["backend","frontend","clones"]' || format('["{0}"]', inputs.scope)) }}
+        part: ${{ fromJSON(inputs.scope == 'all' && '["backend","frontend","clones","syntax"]' || format('["{0}"]', inputs.scope)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@v5
-        if: matrix.part == 'backend'
+        if: matrix.part == 'backend' || matrix.part == 'syntax'
         with:
           dotnet-version: 10.0.x
       - uses: actions/setup-node@v6

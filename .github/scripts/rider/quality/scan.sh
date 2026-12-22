@@ -6,6 +6,10 @@ cd source
 git diff -U0 --no-color "$BASE_SHA" "$HEAD_SHA" -- src/aspnet-core/src src/vue/src src/uni-app/src | grep -E '^(\+\+\+ b/|@@ )' > "$out/ranges"
 python3 "$scripts/scope.py" "$out"
 case "$PART" in
+syntax)
+ dotnet build "$scripts/Syntax.csproj" -v:q
+ dotnet "$scripts/bin/Debug/net10.0/Syntax.dll" "$out/paths.json" > "$out/syntax.jsonl"
+ ;;
 backend)
  cd src/aspnet-core
  cat >> .editorconfig <<'EOF'
