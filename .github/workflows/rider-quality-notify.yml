@@ -1,0 +1,45 @@
+name: Rider quality delivery
+on:
+  workflow_run:
+    workflows: ["Rider code quality"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Re-publish a completed quality run
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+concurrency:
+  group: rider-quality-delivery
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'yoyoboot/.github' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Deliver encrypted results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.RIDER_DISPATCH_HMAC_SECRET }}
+        run: /usr/bin/python3 -B .github/scripts/rider/quality/notify.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: hashFiles('quality.idx') != ''
+        with:
+          path: quality.idx
+          name: quality-index
+          retention-days: 90
+      - name: Send scheduled summary
+        if: hashFiles('summary.json') != ''
+        env:
+          NOTIFY_WEBHOOK: ${{ secrets.RIDER_BUILD_NOTIFY_WEBHOOK }}
+          NOTIFY_SECRET: ${{ secrets.RIDER_BUILD_NOTIFY_SECRET }}
+        run: /usr/bin/python3 -B .github/scripts/rider/quality/notify.py send
