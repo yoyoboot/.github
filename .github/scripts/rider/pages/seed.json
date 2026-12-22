@@ -1,0 +1,73 @@
+{
+  "run": 51119894209,
+  "sha": "a5dc0c2f978db672e312060db5ac36a1aa520cbe",
+  "time": "2026-12-23 01:13",
+  "seconds": 286,
+  "complete": true,
+  "changes": {
+    "持续": 5356,
+    "待核对": 609,
+    "新增": 64,
+    "已恢复": 65,
+    "未判定": 22
+  },
+  "stats": {
+    "lines": 619988,
+    "added": 5487,
+    "duplicates": 48905,
+    "hits": 112
+  },
+  "old": {
+    "lines": 621552,
+    "added": 0,
+    "duplicates": 49179,
+    "hits": 0
+  },
+  "files": 6493,
+  "total": 6029,
+  "comparable": true,
+  "priorTotal": 6061,
+  "base": "0a2816287cf73f78ecf2bf918a463f9120154c12",
+  "version": "5b09825ca8af83b91820f5ca36c4aace08e88e71f5619203d47fcacd1dc5ada1",
+  "rules": {
+    "class-methods": 71,
+    "catch-exit": 227,
+    "method-lines": 277,
+    "empty-catch": 92,
+    "CA1502": 987,
+    "CA1031": 290,
+    "IDE0060": 158,
+    "IDE0052": 128,
+    "IDE0051": 48,
+    "MA0037": 16,
+    "MA0049": 7,
+    "CS0162": 7,
+    "@typescript-eslint/no-unused-vars": 959,
+    "complexity": 422,
+    "no-duplicate-imports": 163,
+    "sonarjs/cognitive-complexity": 209,
+    "max-depth": 10,
+    "max-lines-per-function": 77,
+    "no-empty": 12,
+    "no-unreachable": 3,
+    "vue/no-unused-vars": 102,
+    "sonarjs/no-duplicated-branches": 13,
+    "sonarjs/no-identical-functions": 1,
+    "clone": 1696,
+    "file-lines": 54
+  },
+  "new": {
+    "method-lines": 3,
+    "catch-exit": 1,
+    "class-methods": 1,
+    "CA1502": 13,
+    "complexity": 13,
+    "@typescript-eslint/no-unused-vars": 2,
+    "max-depth": 1,
+    "sonarjs/cognitive-complexity": 6,
+    "max-lines-per-function": 2,
+    "no-duplicate-imports": 3,
+    "clone": 18,
+    "file-lines": 1
+  }
+}

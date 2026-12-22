@@ -1,0 +1,84 @@
+name: Rider reports on Pages
+on:
+  workflow_run:
+    workflows: ["Rider code quality", "Rider nightly regression"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Completed run ID, or migration for the first publication
+        type: string
+        required: true
+      notify:
+        description: Send one Markdown receipt after verification
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rider-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'yoyoboot/.github' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion != 'cancelled'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      publish: ${{ steps.site.outputs.publish }}
+      receipt: ${{ steps.site.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: site
+        env:
+          SIGNING_KEY: ${{ secrets.RIDER_DISPATCH_HMAC_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 -B .github/scripts/rider/pages/build.py
+      - if: steps.site.outputs.publish == 'yes'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - if: steps.site.outputs.publish == 'yes'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rider-pages-state
+          path: site
+          retention-days: 90
+          if-no-files-found: error
+      - if: hashFiles('quality.idx') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: quality-index
+          path: quality.idx
+          retention-days: 30
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - id: publish
+        uses: actions/deploy-pages@v4
+      - name: Verify public report and deliver Markdown
+        env:
+          RECEIPT: ${{ needs.build.outputs.receipt }}
+          NOTIFY_WEBHOOK: ${{ secrets.RIDER_BUILD_NOTIFY_WEBHOOK }}
+          NOTIFY_SECRET: ${{ secrets.RIDER_BUILD_NOTIFY_SECRET }}
+        run: python3 .github/scripts/rider/pages/receipt.py

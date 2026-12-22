@@ -10,10 +10,6 @@ on:
         description: Send a new Markdown notification
         type: boolean
         default: false
-  workflow_run:
-    workflows: ["Rider nightly regression"]
-    types: [completed]
-    branches: [main]
 permissions:
   actions: read
   id-token: write
