@@ -1,26 +1,64 @@
-name: Rider code quality pilot
+name: Rider code quality
 on:
+  schedule:
+    - cron: '30 18 * * *'
   workflow_dispatch:
     inputs:
       scope:
         type: choice
         options: [all, backend, frontend, clones, syntax]
         default: all
+      base:
+        description: Optional full ancestor SHA of dev-1021
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
-  scan:
+  plan:
     if: github.repository == 'yoyoboot/.github' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.plan.outputs.skip }}
+      head: ${{ steps.plan.outputs.head }}
+      base: ${{ steps.plan.outputs.base }}
+      reason: ${{ steps.plan.outputs.reason }}
+      version: ${{ steps.plan.outputs.version }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify quality contracts
+        run: /usr/bin/python3 -B .github/scripts/rider/quality/check.py
+      - id: plan
+        env:
+          SOURCE_TOKEN: ${{ secrets.RIDER_PRIVATE_SOURCE_PAT }}
+          SIGNING_KEY: ${{ secrets.RIDER_DISPATCH_HMAC_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 -B .github/scripts/rider/quality/plan.py
+  scan:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.scope == 'all' && '["backend","frontend","clones","syntax"]' || format('["{0}"]', inputs.scope)) }}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.revision }}-${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       PART: ${{ matrix.part }}
-      HEAD_SHA: a5dc0c2f978db672e312060db5ac36a1aa520cbe
-      BASE_SHA: 0a2816287cf73f78ecf2bf918a463f9120154c12
+      REVISION: ${{ matrix.revision }}
+      TARGET: ${{ needs.plan.outputs.head }}
+      BASE_SHA: ${{ needs.plan.outputs.base }}
+      HEAD_SHA: ${{ matrix.revision == 'base' && needs.plan.outputs.base || needs.plan.outputs.head }}
+      RULES: ${{ needs.plan.outputs.version }}
+      REASON: ${{ needs.plan.outputs.reason }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -33,27 +71,30 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - name: Read fixed revisions
+      - name: Read verified source
         env:
           TOKEN: ${{ secrets.RIDER_PRIVATE_SOURCE_PAT }}
         run: |
           git init -q source
           cd source
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --depth=1 https://github.com/ltm0203/Knight-boss.git "$HEAD_SHA" "$BASE_SHA" 2>/dev/null
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --depth=1 https://github.com/ltm0203/Knight-boss.git "$TARGET" ${BASE_SHA:+"$BASE_SHA"} 2>/dev/null
           git checkout -q --detach "$HEAD_SHA" 2>/dev/null
       - name: Analyze private sources
         run: |
           mkdir evidence
-          bash .github/scripts/rider/quality/scan.sh >evidence/scan.log 2>&1
+          bash .github/scripts/rider/quality/scan.sh >"$RUNNER_TEMP/private.log" 2>&1
+          touch evidence/done
       - name: Seal evidence
         if: always()
         run: |
+          mkdir -p evidence
+          python3 .github/scripts/rider/quality/seal.py
           tar czf - -C evidence . | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out report.cms .github/scripts/rider/nightly/report.crt .github/scripts/rider/nightly/report-171.crt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: quality-${{ matrix.part }}-${{ github.run_attempt }}
+          name: quality-${{ matrix.revision }}-${{ matrix.part }}-${{ github.run_attempt }}
           path: report.cms
-          retention-days: 7
+          retention-days: 14
           if-no-files-found: error
