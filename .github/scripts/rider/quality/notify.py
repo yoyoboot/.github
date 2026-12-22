@@ -55,11 +55,16 @@ def deliver():
     for _ in range(80):
         req=request.Request("https://reports.dev.52abp.com/_publish",data=json.dumps(payload).encode(),
                     headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
-        with opener.open(req,timeout=20) as response:
-            if response.status==200:
-                result=json.load(response)
-                break
-            if response.status!=202:raise ValueError("Invalid receipt")
+        try:
+            with opener.open(req,timeout=20) as response:
+                if response.status==200:
+                    result=json.load(response)
+                    break
+                if response.status!=202:raise ValueError("Invalid receipt")
+        except error.HTTPError as ex:
+            if ex.code not in (404,502,503,504) or "links" in payload:
+                raise
+            print("::warning::Temporary routing error while confirming report",ex.code)
         payload=identity
         time.sleep(2)
     else:
