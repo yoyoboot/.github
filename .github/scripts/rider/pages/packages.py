@@ -57,12 +57,17 @@ def prepare(reports):
 
 def finish(reports):
     delivery = int(os.environ['GITHUB_RUN_ID'])
-    entries = {}
-    for a in api(f'runs/{delivery}/artifacts?per_page=100')['artifacts']:
-        if a['name'] in ('governance-quality','governance-nightly','governance-all'):
-            entries[a['name'][11:]] = {k:a[k] for k in ('id','digest','expires_at','size_in_bytes')}
-    if len(entries)!=3:
-        raise ValueError('Missing governance artifacts')
+    import time
+    ids = {int(os.environ[k.upper()+'_ID']):k for k in ('quality','nightly','all')}
+    for attempt in range(12):
+        artifacts = api(f'runs/{delivery}/artifacts?per_page=100')['artifacts']
+        entries = {ids[a['id']]:{k:a[k] for k in ('id','digest','expires_at','size_in_bytes')}
+                   for a in artifacts if a['id'] in ids}
+        if len(entries)==3:
+            break
+        time.sleep(5)
+    else:
+        raise ValueError('GitHub has not indexed the uploaded governance artifacts')
     runs = {k:next(r['run'] for r in rows if r['complete']) for k,rows in reports.items()}
     links = dict(delivery=delivery,runs=runs,files=entries)
     (site/'downloads.json').write_text(json.dumps(links))

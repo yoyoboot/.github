@@ -45,7 +45,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/rider/pages/packages.py prepare
-      - if: steps.site.outputs.publish == 'yes'
+      - id: upload_quality
+        if: steps.site.outputs.publish == 'yes'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: governance-quality
@@ -54,7 +55,8 @@ jobs:
           compression-level: 0
           overwrite: true
           if-no-files-found: error
-      - if: steps.site.outputs.publish == 'yes'
+      - id: upload_nightly
+        if: steps.site.outputs.publish == 'yes'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: governance-nightly
@@ -63,7 +65,8 @@ jobs:
           compression-level: 0
           overwrite: true
           if-no-files-found: error
-      - if: steps.site.outputs.publish == 'yes'
+      - id: upload_all
+        if: steps.site.outputs.publish == 'yes'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: governance-all
@@ -76,6 +79,9 @@ jobs:
         if: steps.site.outputs.publish == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
+          QUALITY_ID: ${{ steps.upload_quality.outputs.artifact-id }}
+          NIGHTLY_ID: ${{ steps.upload_nightly.outputs.artifact-id }}
+          ALL_ID: ${{ steps.upload_all.outputs.artifact-id }}
         run: python3 .github/scripts/rider/pages/packages.py finish
       - if: steps.site.outputs.publish == 'yes'
         uses: actions/upload-pages-artifact@v3
