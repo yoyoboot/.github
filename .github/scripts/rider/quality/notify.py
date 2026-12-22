@@ -34,6 +34,7 @@ def deliver():
         return
     if not status:
         raise RuntimeError("No scan evidence")
+    print("Resolving encrypted artifacts",flush=True)
     links={}
     for item in get(f"runs/{number}/artifacts?per_page=100")["artifacts"]:
         name=item["name"].removeprefix("quality-").removesuffix(f"-{attempt}")
@@ -46,13 +47,15 @@ def deliver():
         except error.HTTPError as ex:
             if ex.code!=302:raise
             links[name]=ex.headers["Location"]
+    print("Requesting OIDC for",len(links),"artifacts",flush=True)
     req=request.Request(env["ACTIONS_ID_TOKEN_REQUEST_URL"]+"&audience=rider-reports",
                         headers={"Authorization":"Bearer "+env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
     with request.urlopen(req,timeout=10) as response:
         token=json.load(response)["value"]
     identity=dict(kind="quality",run=number,attempt=attempt)
     payload=dict(identity,links=links,jobs=status,trigger=run["event"],start=run["run_started_at"],end=run["updated_at"])
-    for _ in range(80):
+    print("Submitting to report gateway",flush=True)
+    for i in range(80):
         req=request.Request("https://reports.dev.52abp.com/_publish",data=json.dumps(payload).encode(),
                     headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         try:
@@ -62,9 +65,13 @@ def deliver():
                     break
                 if response.status!=202:raise ValueError("Invalid receipt")
         except error.HTTPError as ex:
-            if ex.code not in (404,502,503,504) or "links" in payload:
+            print("Gateway response",ex.code,"initial" if "links" in payload else "poll",
+                  "server",ex.headers.get("Server","unknown")[:35],flush=True)
+            if ex.code not in (404,502,503,504) or i>=15:
                 raise
-            print("::warning::Temporary routing error while confirming report",ex.code)
+            time.sleep(4)
+            continue
+        if i==0:print("Accepted for generation",flush=True)
         payload=identity
         time.sleep(2)
     else:
