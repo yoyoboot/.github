@@ -18,6 +18,10 @@ backend)
 dotnet_diagnostic.CA1502.severity = warning
 dotnet_diagnostic.CA1031.severity = warning
 dotnet_diagnostic.IDE0051.severity = warning
+# The pilot reports diagnostics without applying third-party build gates.
+dotnet_diagnostic.MA0037.severity = warning
+dotnet_diagnostic.MA0039.severity = warning
+dotnet_diagnostic.MA0049.severity = warning
 dotnet_diagnostic.MA0051.severity = warning
 MA0051.maximum_lines_per_method = 100
 MA0051.maximum_statements_per_method = 0
